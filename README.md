@@ -19,10 +19,12 @@ IMTégrale est un projet étudiant indépendant. Il n'est ni affilié, ni approu
 - agenda de cours personnel importé depuis un lien iCalendar INPASS, conservé chiffré et actualisé chaque heure ;
 - calendrier d'alternance 2026-2027 pour les FIP 2027, 2028 et 2029, avec périodes école, entreprise et mobilité ;
 - relevé académique personnel en PDF, filtrable par semestre, avec provenance PASS/COMPETENCES, annexe facultative et lien vers le code source ;
-- leaderboard facultatif par promotion, avec deux classements : GPA par défaut et moyenne générale ;
+- leaderboard facultatif par promotion, avec deux classements : GPA par défaut et moyenne générale, vœux TAF ordonnés et tendances déclaratives ;
 - moteur générique IMTégrale Parcours avec accueil éditorial, progression, glossaire, rendu mathématique accessible et lecteur PDF local ; aucune ressource pédagogique réelle n'est publiée dans ce dépôt.
 
 Le leaderboard utilise la moyenne calculée depuis les notes brutes PASS, le grade COMPETENCES lorsqu'il existe et les ECTS officiels. Lorsqu'un étudiant le rejoint, son identité PASS et ses deux scores deviennent immédiatement visibles par les participants actifs, tandis qu'il attend 48 heures avant de voir le moindre classement, rang ou nombre de participants. Il peut retirer ou effacer sa participation immédiatement puis revenir à tout moment ; chaque nouvelle activation relance intégralement les 48 heures d'attente avant consultation.
+
+Les vœux TAF sont une déclaration facultative et ordonnée propre à chaque participant. Le catalogue comprend exactement dix TAF, regroupés entre Cœur de métier et Complémentaires, avec leur campus informatif. Le participant peut enregistrer zéro, un ou plusieurs vœux et les modifier à tout moment ; le classement affiche son V1, ses vœux complets sont consultables à la demande, et les tendances comptent V1, Top 3 et tout vœu. Ces informations n'utilisent ni capacité, ni nombre de places, ni prédiction d'admission et ne constituent pas une affectation officielle.
 
 ## Comment les données sont traitées
 

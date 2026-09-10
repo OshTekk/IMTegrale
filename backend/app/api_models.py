@@ -29,6 +29,21 @@ Grade = Literal["A", "B", "C", "D", "E", "FX", "F"]
 Campus = Literal["rennes", "brest", "nantes", "other", "unknown"]
 Cohort = Literal["1a", "2a", "3a", "higher", "atypical", "unknown"]
 Freshness = Literal["current", "recommended", "stale"]
+TafCode = Literal[
+    "NetCloud",
+    "ILSD",
+    "OPE",
+    "STAR",
+    "Cyber",
+    "COUAD",
+    "SEH",
+    "Dasci",
+    "HEALTH",
+    "TERO",
+]
+TafCampus = Literal["Rennes", "Brest"]
+TafCategory = Literal["CORE", "COMPLEMENTARY"]
+TafScope = Literal["v1", "top3", "any"]
 LearningContentKind = Literal["concept", "lesson", "exercise", "pc_td", "past_exam"]
 LearningSelfAssessment = Literal[1, 2, 3, 4, 5]
 
@@ -550,6 +565,33 @@ class LeaderboardRulesResponse(ApiModel):
     public_fields: list[str]
 
 
+class TafCatalogItemResponse(ApiModel):
+    code: TafCode
+    name: str
+    campus: TafCampus
+    category: TafCategory
+    display_category: Literal["Cœur de métier", "Complémentaires"]
+
+
+class TafWishResponse(TafCatalogItemResponse):
+    rank: int
+
+
+class TafTrendResponse(TafCatalogItemResponse):
+    v1_count: int
+    top3_count: int
+    any_count: int
+
+
+class TafWishesResponse(ApiModel):
+    catalog: list[TafCatalogItemResponse]
+    wishes: list[TafWishResponse]
+    participant_state: Literal["not_joined", "pending", "active", "suspended"]
+    can_edit: bool
+    updated_at: datetime | None
+    disclaimer: str
+
+
 class LeaderboardEntryResponse(ApiModel):
     rank: int | None
     official_name: str
@@ -557,6 +599,7 @@ class LeaderboardEntryResponse(ApiModel):
     verified_at: datetime | None
     freshness: Freshness
     is_self: bool
+    taf_wishes: list[TafWishResponse]
 
 
 class LeaderboardBoardResponse(ApiModel):
@@ -567,6 +610,10 @@ class LeaderboardBoardResponse(ApiModel):
     calculated_at: datetime
     participant_count: int
     entries: list[LeaderboardEntryResponse]
+    taf_filter: TafCode | None
+    taf_scope: TafScope
+    taf_disclaimer: str
+    taf_trends: list[TafTrendResponse]
 
 
 class LeaderboardResponse(ApiModel):

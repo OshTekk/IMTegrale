@@ -62,8 +62,8 @@ def test_release_audit_rejects_secrets_inside_wheel(tmp_path) -> None:
     openapi.write_text(json.dumps({"openapi": "3.1.0"}), encoding="utf-8")
     migrations_dir = tmp_path / "migrations"
     migrations_dir.mkdir()
-    migration = migrations_dir / "0029_operational_sequence_reconciliation.py"
-    migration.write_text('revision = "0029"\n', encoding="utf-8")
+    migration = migrations_dir / "0030_taf_preferences.py"
+    migration.write_text('revision = "0030"\n', encoding="utf-8")
     operator_source = tmp_path / "operational_sequence_tool.py"
     operator_source.write_text("MODES = ('check', 'apply')\n", encoding="utf-8")
     helper_source = tmp_path / "operational_sequence_reconciliation_v1.py"
@@ -109,8 +109,8 @@ def test_release_audit_rejects_a_wheel_missing_a_python_source(tmp_path) -> None
     openapi.write_text(json.dumps({"openapi": "3.1.0"}), encoding="utf-8")
     migrations_dir = tmp_path / "migrations"
     migrations_dir.mkdir()
-    migration = migrations_dir / "0029_operational_sequence_reconciliation.py"
-    migration.write_text('revision = "0029"\n', encoding="utf-8")
+    migration = migrations_dir / "0030_taf_preferences.py"
+    migration.write_text('revision = "0030"\n', encoding="utf-8")
     package_source = tmp_path / "app"
     package_source.mkdir()
     payloads = {

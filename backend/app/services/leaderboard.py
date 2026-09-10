@@ -14,6 +14,14 @@ from app.calculations import grade_for_average, grade_from_code
 from app.database import utcnow
 from app.limits import MAX_LEADERBOARD_PARTICIPANTS_PER_SEGMENT
 from app.models import Account, LeaderboardProfile, Note, UeSetting
+from app.services.taf import (
+    matches_scope,
+    trend_view,
+    validate_taf_code,
+    validate_taf_scope,
+    wishes_for_account_ids,
+)
+from app.taf_catalog import TAF_DISCLAIMER
 
 LEADERBOARD_CONSENT_VERSION = "2026-07-18.4"
 LEADERBOARD_RULES_VERSION = "2026-07-18.3"
@@ -628,9 +636,13 @@ def board_view(
     metric: str,
     campus_filter: str,
     cohort_filter: str,
+    taf_filter: str | None,
+    taf_scope: str,
 ) -> dict:
     if metric not in METRICS:
         raise ValueError("Métrique de classement invalide")
+    validate_taf_code(taf_filter)
+    validate_taf_scope(taf_scope)
     now = utcnow()
     statement = select(LeaderboardProfile, Account).join(
         Account,
@@ -665,6 +677,7 @@ def board_view(
     profiles = [profile for profile, _account in rows]
     accounts = {participant.id: participant for _profile, participant in rows}
     scores = _scores_for_profiles(db, profiles)
+    preferences_by_account = wishes_for_account_ids(db, accounts)
     sortable: list[
         tuple[float, tuple[str, str], LeaderboardProfile, str, datetime | None]
     ] = []
@@ -690,33 +703,65 @@ def board_view(
     sortable.sort(key=lambda item: (-item[0], item[1]))
     unranked.sort(key=lambda item: item[0])
 
+    eligible_account_ids = [
+        profile.account_id
+        for _value, _sort_name, profile, _freshness, _verified_at in sortable
+    ] + [
+        profile.account_id
+        for _sort_name, _value, profile, _freshness, _verified_at in unranked
+    ]
+    trends = trend_view(
+        {
+            account_id: preferences_by_account.get(account_id, [])
+            for account_id in eligible_account_ids
+        }
+    )
+
     entries: list[dict] = []
+
+    def add_entry(
+        *,
+        profile: LeaderboardProfile,
+        value: float,
+        rank: int | None,
+        freshness: str,
+        verified_at: datetime | None,
+    ) -> None:
+        wishes = preferences_by_account.get(profile.account_id, [])
+        if taf_filter is not None and not matches_scope(wishes, taf_filter, taf_scope):
+            return
+        entries.append(
+            {
+                "rank": rank,
+                "official_name": official_name(accounts[profile.account_id]),
+                "score": value,
+                "verified_at": verified_at,
+                "freshness": freshness,
+                "is_self": profile.account_id == viewer.id,
+                "taf_wishes": wishes,
+            }
+        )
+
     previous_score: float | None = None
     dense_rank = 0
     for value, _sort_name, profile, freshness, verified_at in sortable:
         if previous_score is None or value != previous_score:
             dense_rank += 1
             previous_score = value
-        entries.append(
-            {
-                "rank": dense_rank,
-                "official_name": official_name(accounts[profile.account_id]),
-                "score": value,
-                "verified_at": verified_at,
-                "freshness": freshness,
-                "is_self": profile.account_id == viewer.id,
-            }
+        add_entry(
+            profile=profile,
+            value=value,
+            rank=dense_rank,
+            freshness=freshness,
+            verified_at=verified_at,
         )
     for _sort_name, value, profile, freshness, verified_at in unranked:
-        entries.append(
-            {
-                "rank": None,
-                "official_name": official_name(accounts[profile.account_id]),
-                "score": value,
-                "verified_at": verified_at,
-                "freshness": freshness,
-                "is_self": profile.account_id == viewer.id,
-            }
+        add_entry(
+            profile=profile,
+            value=value,
+            rank=None,
+            freshness=freshness,
+            verified_at=verified_at,
         )
     return {
         "metric": metric,
@@ -726,6 +771,10 @@ def board_view(
         "calculated_at": now,
         "participant_count": len(entries),
         "entries": entries,
+        "taf_filter": taf_filter,
+        "taf_scope": taf_scope,
+        "taf_disclaimer": TAF_DISCLAIMER,
+        "taf_trends": trends,
     }
 
 
@@ -736,6 +785,8 @@ def leaderboard_view(
     metric: str = "gpa",
     campus_filter: str = "all",
     cohort_filter: str | None = None,
+    taf_filter: str | None = None,
+    taf_scope: str = "any",
 ) -> dict:
     profile = _profile_for(db, account)
     score, _basis, _missing = _official_leaderboard_score(db, account)
@@ -743,6 +794,8 @@ def leaderboard_view(
     selected_cohort = "official"
     if campus_filter not in CAMPUSES | {"all"}:
         raise ValueError("Filtre de classement invalide")
+    validate_taf_code(taf_filter)
+    validate_taf_scope(taf_scope)
     result["rules"] = rules_view()
     result["board"] = None
     if result["state"] == "active" and academic_segment(account) is not None:
@@ -752,6 +805,8 @@ def leaderboard_view(
             metric=metric,
             campus_filter=campus_filter,
             cohort_filter=selected_cohort,
+            taf_filter=taf_filter,
+            taf_scope=taf_scope,
         )
     return result
 

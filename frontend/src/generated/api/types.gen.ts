@@ -1863,6 +1863,22 @@ export type LeaderboardBoardResponse = {
      * Segment
      */
     segment: string | null;
+    /**
+     * Taf Disclaimer
+     */
+    taf_disclaimer: string;
+    /**
+     * Taf Filter
+     */
+    taf_filter: 'NetCloud' | 'ILSD' | 'OPE' | 'STAR' | 'Cyber' | 'COUAD' | 'SEH' | 'Dasci' | 'HEALTH' | 'TERO' | null;
+    /**
+     * Taf Scope
+     */
+    taf_scope: 'v1' | 'top3' | 'any';
+    /**
+     * Taf Trends
+     */
+    taf_trends: Array<TafTrendResponse>;
 };
 
 /**
@@ -1904,6 +1920,10 @@ export type LeaderboardEntryResponse = {
      * Score
      */
     score: number;
+    /**
+     * Taf Wishes
+     */
+    taf_wishes: Array<TafWishResponse>;
     /**
      * Verified At
      */
@@ -4898,6 +4918,154 @@ export type SyncStartResponse = {
 };
 
 /**
+ * TafCatalogItemResponse
+ */
+export type TafCatalogItemResponse = {
+    /**
+     * Campus
+     */
+    campus: 'Rennes' | 'Brest';
+    /**
+     * Category
+     */
+    category: 'CORE' | 'COMPLEMENTARY';
+    /**
+     * Code
+     */
+    code: 'NetCloud' | 'ILSD' | 'OPE' | 'STAR' | 'Cyber' | 'COUAD' | 'SEH' | 'Dasci' | 'HEALTH' | 'TERO';
+    /**
+     * Display Category
+     */
+    display_category: 'Cœur de métier' | 'Complémentaires';
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TafTrendResponse
+ */
+export type TafTrendResponse = {
+    /**
+     * Any Count
+     */
+    any_count: number;
+    /**
+     * Campus
+     */
+    campus: 'Rennes' | 'Brest';
+    /**
+     * Category
+     */
+    category: 'CORE' | 'COMPLEMENTARY';
+    /**
+     * Code
+     */
+    code: 'NetCloud' | 'ILSD' | 'OPE' | 'STAR' | 'Cyber' | 'COUAD' | 'SEH' | 'Dasci' | 'HEALTH' | 'TERO';
+    /**
+     * Display Category
+     */
+    display_category: 'Cœur de métier' | 'Complémentaires';
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Top3 Count
+     */
+    top3_count: number;
+    /**
+     * V1 Count
+     */
+    v1_count: number;
+};
+
+/**
+ * TafWishReplaceRequest
+ */
+export type TafWishReplaceRequest = {
+    /**
+     * Wishes
+     */
+    wishes: Array<TafWishRequest>;
+};
+
+/**
+ * TafWishRequest
+ */
+export type TafWishRequest = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Rank
+     */
+    rank: number;
+};
+
+/**
+ * TafWishResponse
+ */
+export type TafWishResponse = {
+    /**
+     * Campus
+     */
+    campus: 'Rennes' | 'Brest';
+    /**
+     * Category
+     */
+    category: 'CORE' | 'COMPLEMENTARY';
+    /**
+     * Code
+     */
+    code: 'NetCloud' | 'ILSD' | 'OPE' | 'STAR' | 'Cyber' | 'COUAD' | 'SEH' | 'Dasci' | 'HEALTH' | 'TERO';
+    /**
+     * Display Category
+     */
+    display_category: 'Cœur de métier' | 'Complémentaires';
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Rank
+     */
+    rank: number;
+};
+
+/**
+ * TafWishesResponse
+ */
+export type TafWishesResponse = {
+    /**
+     * Can Edit
+     */
+    can_edit: boolean;
+    /**
+     * Catalog
+     */
+    catalog: Array<TafCatalogItemResponse>;
+    /**
+     * Disclaimer
+     */
+    disclaimer: string;
+    /**
+     * Participant State
+     */
+    participant_state: 'not_joined' | 'pending' | 'active' | 'suspended';
+    /**
+     * Updated At
+     */
+    updated_at: string | null;
+    /**
+     * Wishes
+     */
+    wishes: Array<TafWishResponse>;
+};
+
+/**
  * TelegramSettingsResponse
  */
 export type TelegramSettingsResponse = {
@@ -7850,6 +8018,14 @@ export type LeaderboardGetLeaderboardData = {
          * Cohort
          */
         cohort?: string | null;
+        /**
+         * Taf
+         */
+        taf?: string | null;
+        /**
+         * Taf Scope
+         */
+        taf_scope?: 'v1' | 'top3' | 'any';
     };
     url: '/api/v1/leaderboard';
 };
@@ -8074,6 +8250,120 @@ export type LeaderboardActivateLeaderboardResponses = {
 };
 
 export type LeaderboardActivateLeaderboardResponse = LeaderboardActivateLeaderboardResponses[keyof LeaderboardActivateLeaderboardResponses];
+
+export type LeaderboardGetTafWishesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/leaderboard/taf-wishes';
+};
+
+export type LeaderboardGetTafWishesErrors = {
+    /**
+     * Requête refusée
+     */
+    400: ApiErrorEnvelope;
+    /**
+     * Authentification requise
+     */
+    401: ApiErrorEnvelope;
+    /**
+     * Action interdite
+     */
+    403: ApiErrorEnvelope;
+    /**
+     * Ressource introuvable
+     */
+    404: ApiErrorEnvelope;
+    /**
+     * Conflit d'état
+     */
+    409: ApiErrorEnvelope;
+    /**
+     * Requête trop volumineuse
+     */
+    413: ApiErrorEnvelope;
+    /**
+     * Validation impossible
+     */
+    422: ApiErrorEnvelope;
+    /**
+     * Limite temporaire atteinte
+     */
+    429: ApiErrorEnvelope;
+    /**
+     * Service temporairement indisponible
+     */
+    503: ApiErrorEnvelope;
+};
+
+export type LeaderboardGetTafWishesError = LeaderboardGetTafWishesErrors[keyof LeaderboardGetTafWishesErrors];
+
+export type LeaderboardGetTafWishesResponses = {
+    /**
+     * Successful Response
+     */
+    200: TafWishesResponse;
+};
+
+export type LeaderboardGetTafWishesResponse = LeaderboardGetTafWishesResponses[keyof LeaderboardGetTafWishesResponses];
+
+export type LeaderboardReplaceTafWishesData = {
+    body: TafWishReplaceRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/leaderboard/taf-wishes';
+};
+
+export type LeaderboardReplaceTafWishesErrors = {
+    /**
+     * Requête refusée
+     */
+    400: ApiErrorEnvelope;
+    /**
+     * Authentification requise
+     */
+    401: ApiErrorEnvelope;
+    /**
+     * Action interdite
+     */
+    403: ApiErrorEnvelope;
+    /**
+     * Ressource introuvable
+     */
+    404: ApiErrorEnvelope;
+    /**
+     * Conflit d'état
+     */
+    409: ApiErrorEnvelope;
+    /**
+     * Requête trop volumineuse
+     */
+    413: ApiErrorEnvelope;
+    /**
+     * Validation impossible
+     */
+    422: ApiErrorEnvelope;
+    /**
+     * Limite temporaire atteinte
+     */
+    429: ApiErrorEnvelope;
+    /**
+     * Service temporairement indisponible
+     */
+    503: ApiErrorEnvelope;
+};
+
+export type LeaderboardReplaceTafWishesError = LeaderboardReplaceTafWishesErrors[keyof LeaderboardReplaceTafWishesErrors];
+
+export type LeaderboardReplaceTafWishesResponses = {
+    /**
+     * Successful Response
+     */
+    200: TafWishesResponse;
+};
+
+export type LeaderboardReplaceTafWishesResponse = LeaderboardReplaceTafWishesResponses[keyof LeaderboardReplaceTafWishesResponses];
 
 export type LearningLearningAccessData = {
     body?: never;

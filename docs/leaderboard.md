@@ -21,6 +21,18 @@ Ces valeurs officielles ne sont pas modifiables par l'étudiant. Une icône d'in
 
 Le classement est strictement séparé par couple `cursus + promotion`. Le campus est uniquement un filtre à l'intérieur de ce segment. Ces attributs ne figurent pas dans les lignes publiques et ne sont pas renvoyés comme champs d'un autre participant.
 
+## Vœux TAF déclaratifs
+
+Chaque participant dispose d'une page **Mes vœux de TAF**. La liste est facultative : zéro vœu est un état valide, et les dix options canoniques sont toujours présentées, séparées en **Cœur de métier** et **Complémentaires**, avec le campus Rennes ou Brest comme métadonnée informative. Le campus étudiant et le lieu de l'entreprise ne limitent jamais la sélection et aucun TAF n'est automatiquement favorisé.
+
+Les codes persistés sont `NetCloud`, `ILSD`, `OPE`, `STAR`, `Cyber`, `COUAD`, `SEH`, `Dasci`, `HEALTH` et `TERO`. Chaque code ne peut apparaître qu'une fois par participant ; `V1`, `V2`, `V3` et les positions suivantes sont l'ordre volontaire enregistré. Le serveur valide la liste entière et la remplace en une seule transaction, puis renvoie l'ordre canonique.
+
+Le classement conserve son calcul et sa présentation existants. Une ligne avec déclaration affiche un aperçu `V1 · CODE` et un volet accessible permet de lire la liste complète ; une ligne sans déclaration affiche `Aucun vœu renseigné`. Les filtres TAF s'ajoutent aux filtres existants avec les portées **V1 seulement**, **Top 3** et **Tout vœu**. Le panneau **Tendances TAF** affiche, pour chaque option, le campus, le nom complet et les trois compteurs de déclarations. Une carte ouvre le même classement filtré : les participants sont ordonnés par leur rang actuel et la position de leur vœu est indiquée.
+
+> Déclarations indicatives des participants au classement. Elles ne constituent pas les vœux officiels ni une affectation IMT Atlantique.
+
+La table `taf_preferences` est additive et appartient au compte participant. Elle utilise le code canonique, le rang, les dates de création/mise à jour, une clé d'appartenance au compte et une contrainte d'unicité par compte et rang. La migration `0030` n'altère aucune colonne ni donnée du classement existant ; les anciennes versions de l'application ignorent cette table et restent compatibles avec le schéma ajouté.
+
 ## Confidentialité
 
 La section est visible par défaut, mais aucun classement, rang ou compteur n'est accessible sans participation volontaire.
@@ -44,7 +56,8 @@ La réponse publique d'une ligne est limitée à :
   "score": 3.8,
   "verified_at": "2026-07-18T17:30:00Z",
   "freshness": "current",
-  "is_self": false
+  "is_self": false,
+  "taf_wishes": []
 }
 ```
 

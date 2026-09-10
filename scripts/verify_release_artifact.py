@@ -43,7 +43,7 @@ VITE_ENTRY_KEYS = frozenset(
     }
 )
 OPENAPI_PATH = "openapi/imtegrale.openapi.json"
-MIGRATION_PATH = "migrations/0029_operational_sequence_reconciliation.py"
+MIGRATION_PATH = "migrations/0030_taf_preferences.py"
 OPERATOR_MEMBER = "app/operational_sequence_tool.py"
 HELPER_MEMBER = "app/operational_sequence_reconciliation_v1.py"
 OPERATOR_MODES = ["check", "apply"]

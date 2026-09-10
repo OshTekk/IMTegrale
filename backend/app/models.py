@@ -40,6 +40,7 @@ from app.models_operations import (
 )
 from app.pass_session_contract import PASS_SERVICE_SESSION_ENVELOPE_BYTES
 from app.sync_modes import SYNC_MODE_VALUES, SYNC_PAUSE_REASONS
+from app.taf_catalog import TAF_CODES
 
 
 class Account(Base):
@@ -142,6 +143,9 @@ class Account(Base):
     )
     leaderboard_profile: Mapped[LeaderboardProfile | None] = relationship(
         back_populates="account", cascade="all, delete-orphan", uselist=False
+    )
+    taf_preferences: Mapped[list[TafPreference]] = relationship(
+        back_populates="account", cascade="all, delete-orphan"
     )
     pass_service_sessions: Mapped[list[PassServiceSession]] = relationship(
         back_populates="account", cascade="all, delete-orphan"
@@ -1029,6 +1033,37 @@ class LeaderboardProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     account: Mapped[Account] = relationship(back_populates="leaderboard_profile")
+
+
+class TafPreference(Base):
+    __tablename__ = "taf_preferences"
+    __table_args__ = (
+        UniqueConstraint(
+            "account_id",
+            "preference_rank",
+            name="uq_taf_preferences_account_rank",
+        ),
+        CheckConstraint(
+            "preference_rank >= 1 AND preference_rank <= 10",
+            name="ck_taf_preferences_rank",
+        ),
+        CheckConstraint(
+            f"taf_code IN ({', '.join(repr(code) for code in sorted(TAF_CODES))})",
+            name="ck_taf_preferences_code",
+        ),
+    )
+
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    taf_code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    preference_rank: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    account: Mapped[Account] = relationship(back_populates="taf_preferences")
 
 
 class AdminUser(Base):

@@ -98,8 +98,8 @@ def _artifact(tmp_path: Path, auditor: ModuleType) -> Path:
     )
     openapi = openapi_dir / "imtegrale.openapi.json"
     openapi.write_text(json.dumps({"openapi": "3.1.0", "paths": {}}), encoding="utf-8")
-    migration = migrations_dir / "0029_operational_sequence_reconciliation.py"
-    migration.write_text('revision = "0029"\ndown_revision = "0028"\n', encoding="utf-8")
+    migration = migrations_dir / "0030_taf_preferences.py"
+    migration.write_text('revision = "0030"\ndown_revision = "0029"\n', encoding="utf-8")
     auditor.audit(
         wheel,
         frontend,
@@ -164,7 +164,7 @@ def test_complete_artifact_is_verified(
         "app/operational_sequence_reconciliation_v1.py",
         "app/operational_sequence_tool.py",
     ]
-    assert manifest["migration"]["path"] == "migrations/0029_operational_sequence_reconciliation.py"
+    assert manifest["migration"]["path"] == "migrations/0030_taf_preferences.py"
     assert manifest["operator_tool"]["path"] == "app/operational_sequence_tool.py"
     assert manifest["reconciliation_helper"]["path"] == (
         "app/operational_sequence_reconciliation_v1.py"
@@ -175,7 +175,7 @@ def test_complete_artifact_is_verified(
     "relative",
     [
         "openapi/imtegrale.openapi.json",
-        "migrations/0029_operational_sequence_reconciliation.py",
+        "migrations/0030_taf_preferences.py",
     ],
 )
 def test_missing_bound_provenance_file_is_refused(

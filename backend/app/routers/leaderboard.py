@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api_models import LeaderboardResponse
+from app.api_models import LeaderboardResponse, TafWishesResponse
 from app.database import get_db
 from app.models import LeaderboardProfile
-from app.schemas import LeaderboardJoinRequest
+from app.schemas import LeaderboardJoinRequest, TafWishReplaceRequest
 from app.security import AuthContext, require_owner, require_owner_action
 from app.services.events import record_event
 from app.services.leaderboard import (
@@ -15,6 +18,7 @@ from app.services.leaderboard import (
     leaderboard_view,
     leave_leaderboard,
 )
+from app.services.taf import delete_wishes, own_wishes_view, replace_wishes
 
 router = APIRouter(prefix="/api/v1/leaderboard", tags=["leaderboard"])
 
@@ -25,6 +29,8 @@ def _view(
     metric: str = "gpa",
     campus: str = "all",
     cohort: str | None = None,
+    taf: str | None = None,
+    taf_scope: Literal["v1", "top3", "any"] = "any",
 ) -> dict:
     try:
         return leaderboard_view(
@@ -33,6 +39,8 @@ def _view(
             metric=metric,
             campus_filter=campus,
             cohort_filter=cohort,
+            taf_filter=taf,
+            taf_scope=taf_scope,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
@@ -43,10 +51,41 @@ def get_leaderboard(
     metric: str = Query(default="gpa"),
     campus: str = Query(default="all"),
     cohort: str | None = Query(default=None),
+    taf: str | None = Query(default=None, max_length=16),
+    taf_scope: Literal["v1", "top3", "any"] = Query(default="any"),
     auth: AuthContext = Depends(require_owner),
     db: Session = Depends(get_db),
 ) -> dict:
-    return _view(db, auth, metric, campus, cohort)
+    return _view(db, auth, metric, campus, cohort, taf, taf_scope)
+
+
+@router.get("/taf-wishes", response_model=TafWishesResponse)
+def get_taf_wishes(
+    auth: AuthContext = Depends(require_owner),
+    db: Session = Depends(get_db),
+) -> dict:
+    return own_wishes_view(db, auth.account)
+
+
+@router.put("/taf-wishes", response_model=TafWishesResponse)
+def replace_taf_wishes(
+    payload: TafWishReplaceRequest,
+    auth: AuthContext = Depends(require_owner_action),
+    db: Session = Depends(get_db),
+) -> dict:
+    try:
+        result = replace_wishes(db, auth.account, payload.wishes)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Les vœux TAF n’ont pas pu être enregistrés de façon cohérente. Réessaie.",
+        ) from exc
+    return result
 
 
 @router.post(
@@ -76,6 +115,7 @@ def activate_leaderboard(
     )
     db.commit()
     return _view(db, auth)
+
 
 @router.delete("/participation", response_model=LeaderboardResponse)
 def withdraw_from_leaderboard(
@@ -115,5 +155,6 @@ def erase_leaderboard_data(
             kind="leaderboard:data_deleted",
             actor=auth.actor,
         )
-        db.commit()
+    delete_wishes(db, auth.account.id)
+    db.commit()
     return _view(db, auth)

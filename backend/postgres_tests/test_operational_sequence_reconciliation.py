@@ -86,7 +86,7 @@ def test_dangerous_sequence_reconciles_once_without_rows_nextval_or_other_sequen
         with engine.begin() as connection:
             result = sequence.reconcile_operational_sequence(
                 connection,
-                expected_revision=sequence.RECONCILED_REVISION,
+                expected_revision=sequence.APPLICATION_REVISION,
             )
     finally:
         event.remove(engine, "before_cursor_execute", capture)
@@ -116,7 +116,7 @@ def test_already_safe_sequence_executes_no_setval(singleton) -> None:  # noqa: A
         with engine.begin() as connection:
             result = sequence.reconcile_operational_sequence(
                 connection,
-                expected_revision=sequence.RECONCILED_REVISION,
+                expected_revision=sequence.APPLICATION_REVISION,
             )
     finally:
         event.remove(engine, "before_cursor_execute", capture)
@@ -135,7 +135,7 @@ def test_safe_anchor_is_the_larger_existing_value(row_identifier: int, last_valu
         _set_sequence(connection, last_value, called=False)
         result = sequence.reconcile_operational_sequence(
             connection,
-            expected_revision=sequence.RECONCILED_REVISION,
+            expected_revision=sequence.APPLICATION_REVISION,
         )
         assert result.mutation_executed is True
         assert result.after.last_value == max(
@@ -263,7 +263,7 @@ def test_table_lock_timeout_is_bounded_and_redacted(singleton) -> None:  # noqa:
             ):
                 sequence.reconcile_operational_sequence(
                     contender,
-                    expected_revision=sequence.RECONCILED_REVISION,
+                    expected_revision=sequence.APPLICATION_REVISION,
                     lock_timeout_ms=25,
                 )
         finally:
@@ -291,7 +291,7 @@ def test_concurrent_execution_is_rejected_by_the_advisory_lock(singleton) -> Non
             ):
                 sequence.reconcile_operational_sequence(
                     contender,
-                    expected_revision=sequence.RECONCILED_REVISION,
+                    expected_revision=sequence.APPLICATION_REVISION,
                 )
         finally:
             contender_transaction.rollback()
@@ -315,7 +315,7 @@ def test_interruption_before_setval_leaves_dangerous_state_recoverable(
         with pytest.raises(sequence.SequenceReconciliationError, match="TEST_INTERRUPT_BEFORE"):
             sequence.reconcile_operational_sequence(
                 connection,
-                expected_revision=sequence.RECONCILED_REVISION,
+                expected_revision=sequence.APPLICATION_REVISION,
             )
     finally:
         transaction.rollback()
@@ -326,7 +326,7 @@ def test_interruption_before_setval_leaves_dangerous_state_recoverable(
         assert sequence.inspect_operational_sequence(connection).reconciled_safe is False
         assert sequence.reconcile_operational_sequence(
             connection,
-            expected_revision=sequence.RECONCILED_REVISION,
+            expected_revision=sequence.APPLICATION_REVISION,
         ).mutation_executed
 
 
@@ -350,7 +350,7 @@ def test_interruption_after_setval_is_safe_and_reexecution_is_idempotent(
         with pytest.raises(sequence.SequenceReconciliationError, match="TEST_INTERRUPT_AFTER"):
             sequence.reconcile_operational_sequence(
                 connection,
-                expected_revision=sequence.RECONCILED_REVISION,
+                expected_revision=sequence.APPLICATION_REVISION,
             )
     finally:
         transaction.rollback()
@@ -361,7 +361,7 @@ def test_interruption_after_setval_is_safe_and_reexecution_is_idempotent(
         assert sequence.inspect_operational_sequence(connection).reconciled_safe is True
         assert not sequence.reconcile_operational_sequence(
             connection,
-            expected_revision=sequence.RECONCILED_REVISION,
+            expected_revision=sequence.APPLICATION_REVISION,
         ).mutation_executed
 
 
@@ -381,7 +381,7 @@ def test_0029_base_upgrade_downgrade_and_replay_are_monotonic(monkeypatch) -> No
         command.downgrade(configuration, "base")
         command.upgrade(configuration, "head")
         with engine.connect() as connection:
-            assert _revision(connection) == sequence.RECONCILED_REVISION
+            assert _revision(connection) == sequence.APPLICATION_REVISION
             assert sequence.inspect_operational_sequence(connection).reconciled_safe
 
         command.downgrade(configuration, sequence.RECONCILIATION_REVISION)
@@ -397,7 +397,7 @@ def test_0029_base_upgrade_downgrade_and_replay_are_monotonic(monkeypatch) -> No
 
         command.upgrade(configuration, "head")
         with engine.connect() as connection:
-            assert _revision(connection) == sequence.RECONCILED_REVISION
+            assert _revision(connection) == sequence.APPLICATION_REVISION
             assert sequence.inspect_operational_sequence(connection).reconciled_safe
         assert calls == 1
     finally:
@@ -495,7 +495,7 @@ def test_operator_apply_is_single_shot_idempotent_and_revision_preserving(single
             assert sequence.inspect_operational_sequence(connection).reconciled_safe
     finally:
         with engine.begin() as connection:
-            _set_revision(connection, sequence.RECONCILED_REVISION)
+            _set_revision(connection, sequence.APPLICATION_REVISION)
 
 
 def test_operator_apply_refuses_another_database_connection(singleton) -> None:  # noqa: ANN001
@@ -515,7 +515,7 @@ def test_operator_apply_refuses_another_database_connection(singleton) -> None: 
     finally:
         blocker.close()
         with engine.begin() as connection:
-            _set_revision(connection, sequence.RECONCILED_REVISION)
+            _set_revision(connection, sequence.APPLICATION_REVISION)
 
 
 def test_operator_receipt_is_fully_redacted(singleton) -> None:  # noqa: ANN001

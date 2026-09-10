@@ -200,8 +200,8 @@ jobs:
           pnpm --dir frontend build
           python scripts/generate_sbom.py --output artifacts/imtegrale.cdx.json
           cp openapi/imtegrale.openapi.json artifacts/openapi/imtegrale.openapi.json
-          cp backend/alembic/versions/0029_operational_sequence_reconciliation.py \
-            artifacts/migrations/0029_operational_sequence_reconciliation.py
+          cp backend/alembic/versions/0030_taf_preferences.py \
+            artifacts/migrations/0030_taf_preferences.py
       - name: Audit manifest and smoke-test built artifacts
         shell: bash
         run: |
@@ -214,7 +214,7 @@ jobs:
             --sbom artifacts/imtegrale.cdx.json \
             --source-sha "${{ github.sha }}" \
             --openapi artifacts/openapi/imtegrale.openapi.json \
-            --migration artifacts/migrations/0029_operational_sequence_reconciliation.py \
+            --migration artifacts/migrations/0030_taf_preferences.py \
             --package-source backend/app \
             --operator-source backend/app/operational_sequence_tool.py \
             --helper-source backend/app/operational_sequence_reconciliation_v1.py \

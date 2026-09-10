@@ -145,6 +145,19 @@ class LeaderboardJoinRequest(BaseModel):
     acknowledge_wait: Literal[True]
 
 
+class TafWishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    code: str = Field(min_length=1, max_length=16)
+    rank: int = Field(ge=1, le=10)
+
+
+class TafWishReplaceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    wishes: list[TafWishRequest] = Field(max_length=10)
+
+
 class ApiMessage(BaseModel):
     ok: bool = True
     message: str | None = None

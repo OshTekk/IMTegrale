@@ -40,6 +40,10 @@ export interface FakeAppState {
   syncMode: "manual" | "session_only" | "autonomous";
   syncModeUpdates: Array<Record<string, unknown>>;
   syncRequests: number;
+  tafWishSaveError: boolean;
+  tafWishSaves: Array<Record<string, unknown>>;
+  tafWishes: Array<{ code: string; rank: number }>;
+  leaderboardRequests: string[];
   passAccessPurges: number;
   tokenCreates: Array<Record<string, unknown>>;
   trainingCalendar: Record<string, unknown>;
@@ -223,6 +227,202 @@ export const syntheticTrainingCalendar = {
   default_promotion_year: 2028,
   campus_note: "Les campus affichés sont entièrement fictifs.",
 };
+
+const syntheticTafCatalog = [
+  {
+    code: "NetCloud",
+    name: "Networks and Cloud",
+    campus: "Rennes",
+    category: "CORE",
+    display_category: "Cœur de métier",
+  },
+  {
+    code: "ILSD",
+    name: "Ingénierie Logicielle et Systèmes Distribués",
+    campus: "Brest",
+    category: "CORE",
+    display_category: "Cœur de métier",
+  },
+  {
+    code: "OPE",
+    name: "Observation et Perception de l’Environnement",
+    campus: "Brest",
+    category: "CORE",
+    display_category: "Cœur de métier",
+  },
+  {
+    code: "STAR",
+    name: "Système de Transmission, Architectures et Réseaux",
+    campus: "Brest",
+    category: "CORE",
+    display_category: "Cœur de métier",
+  },
+  {
+    code: "Cyber",
+    name: "Cybersécurité",
+    campus: "Rennes",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+  {
+    code: "COUAD",
+    name: "Conception d’Objets Utiles Accessibles et Durables",
+    campus: "Brest",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+  {
+    code: "SEH",
+    name: "Systèmes Embarqués et Hétérogènes",
+    campus: "Brest",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+  {
+    code: "Dasci",
+    name: "Data science : des données au décideur",
+    campus: "Brest",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+  {
+    code: "HEALTH",
+    name: "Healthcare Engineering",
+    campus: "Brest",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+  {
+    code: "TERO",
+    name: "Transformation Ecologique et Robustesse des Organisations",
+    campus: "Brest",
+    category: "COMPLEMENTARY",
+    display_category: "Complémentaires",
+  },
+] as const;
+
+function syntheticTafWishes(state: FakeAppState) {
+  return state.tafWishes.map((wish) => {
+    const item = syntheticTafCatalog.find((candidate) => candidate.code === wish.code);
+    if (!item) throw new Error(`Synthetic TAF is not canonical: ${wish.code}`);
+    return { ...item, rank: wish.rank };
+  });
+}
+
+function syntheticTafTrends(state: FakeAppState) {
+  return syntheticTafCatalog.map((item) => {
+    const selected = state.tafWishes.find((wish) => wish.code === item.code);
+    return {
+      ...item,
+      v1_count: selected?.rank === 1 ? 1 : 0,
+      top3_count: selected && selected.rank <= 3 ? 1 : 0,
+      any_count: selected ? 1 : 0,
+    };
+  });
+}
+
+function syntheticLeaderboard(state: FakeAppState, requestUrl: URL) {
+  const taf = requestUrl.searchParams.get("taf");
+  const scope = requestUrl.searchParams.get("taf_scope") ?? "any";
+  const wishes = syntheticTafWishes(state);
+  const selected = taf ? wishes.find((wish) => wish.code === taf) : undefined;
+  const matches =
+    !taf ||
+    (selected &&
+      (scope === "any" || (scope === "v1" && selected.rank === 1) || (scope === "top3" && selected.rank <= 3)));
+  return {
+    state: "active",
+    profile: {
+      official_first_name: "Étudiante",
+      official_last_name: "Fictive",
+      official_name: "Étudiante Fictive",
+      official_identity_at: "2026-01-01T08:30:00Z",
+      campus: "rennes",
+      campus_source: "pass",
+      campus_confirmed_at: "2026-01-01T08:30:00Z",
+      detected_campus: "rennes",
+      detected_campus_at: "2026-01-01T08:30:00Z",
+      cohort: "unknown",
+      cohort_source: "pass",
+      cohort_confirmed_at: null,
+      program: "FIP",
+      promotion_year: 2028,
+      academic_source: "pass",
+      academic_verified_at: "2026-01-01T08:30:00Z",
+      segment: "fip:2028",
+      classification_review_required: false,
+      joined_at: "2026-01-01T08:00:00Z",
+      ranking_visible_at: "2026-01-01T08:00:00Z",
+      withdraw_available_at: "2026-01-01T08:00:00Z",
+      left_at: null,
+      rejoin_after: null,
+      verification_status: "standard",
+      freshness: "current",
+      verified_at: "2026-01-01T08:30:00Z",
+    },
+    eligibility: {
+      eligible: true,
+      missing: [],
+      score: { average: 15.2, gpa: 3.8, credits: 4, ue_count: 1, note_count: 2, missing_ects_count: 0 },
+    },
+    can_withdraw: true,
+    can_delete_data: true,
+    consent_version: "2026-07-18.4",
+    publication: { wait_complete: true, score_ready: true },
+    rules: {
+      version: "2026-07-18.3",
+      updated_at: "2026-07-18",
+      wait_hours: 48,
+      withdrawal_lock_hours: 0,
+      rejoin_cooldown_hours: 0,
+      source: "Notes PASS uniquement",
+      weighting: "ECTS officiels COMPETENCES",
+      segment: "Cursus et promotion officiels",
+      excluded: ["capacité d’accueil", "probabilité d’admission"],
+      ties: "Rang dense à score égal",
+      freshness: "État de synchronisation visible",
+      public_fields: ["identité officielle", "rang", "score", "vœux TAF déclarés"],
+    },
+    board: {
+      metric: "gpa",
+      campus_filter: "all",
+      cohort_filter: "official",
+      segment: "fip:2028",
+      calculated_at: "2026-01-01T08:30:00Z",
+      participant_count: matches ? 1 : 0,
+      entries: matches
+        ? [
+            {
+              rank: 1,
+              official_name: "Étudiante Fictive",
+              score: 3.8,
+              verified_at: "2026-01-01T08:30:00Z",
+              freshness: "current",
+              is_self: true,
+              taf_wishes: wishes,
+            },
+          ]
+        : [],
+      taf_filter: taf,
+      taf_scope: scope,
+      taf_disclaimer:
+        "Déclarations indicatives des participants au classement. Elles ne constituent pas les vœux officiels ni une affectation IMT Atlantique.",
+      taf_trends: syntheticTafTrends(state),
+    },
+  };
+}
+
+function syntheticTafWishesResponse(state: FakeAppState) {
+  return {
+    catalog: syntheticTafCatalog,
+    wishes: syntheticTafWishes(state),
+    participant_state: "active",
+    can_edit: true,
+    updated_at: state.tafWishes.length ? "2026-01-01T08:45:00Z" : null,
+    disclaimer:
+      "Déclarations indicatives des participants au classement. Elles ne constituent pas les vœux officiels ni une affectation IMT Atlantique.",
+  };
+}
 
 export const syntheticDashboard = {
   generated_at: "2026-01-01T08:30:00Z",
@@ -637,6 +837,10 @@ export async function installFakeAppApi(
     syncMode: "manual",
     syncModeUpdates: [],
     syncRequests: 0,
+    tafWishSaveError: false,
+    tafWishSaves: [],
+    tafWishes: [],
+    leaderboardRequests: [],
     tokenCreates: [],
     trainingCalendar: structuredClone(syntheticTrainingCalendar),
     trainingCalendarError: false,
@@ -669,6 +873,31 @@ export async function installFakeAppApi(
         return;
       }
       await json(route, authoritativeSession);
+      return;
+    }
+    if (url.pathname === "/api/v1/leaderboard" && request.method() === "GET") {
+      state.leaderboardRequests.push(request.url());
+      await json(route, syntheticLeaderboard(state, url));
+      return;
+    }
+    if (url.pathname === "/api/v1/leaderboard/taf-wishes" && request.method() === "GET") {
+      await json(route, syntheticTafWishesResponse(state));
+      return;
+    }
+    if (url.pathname === "/api/v1/leaderboard/taf-wishes" && request.method() === "PUT") {
+      recordCsrf(route, state);
+      const body = request.postDataJSON() as { wishes?: Array<{ code: string; rank: number }> };
+      state.tafWishSaves.push(structuredClone(body));
+      if (state.tafWishSaveError) {
+        await json(
+          route,
+          { detail: { code: "SERVICE_UNAVAILABLE", message: "Enregistrement fictif indisponible." } },
+          503,
+        );
+        return;
+      }
+      state.tafWishes = (body.wishes ?? []).map((wish) => ({ code: wish.code, rank: wish.rank }));
+      await json(route, syntheticTafWishesResponse(state));
       return;
     }
     if (url.pathname === "/api/v1/auth/login/imt" && request.method() === "POST") {

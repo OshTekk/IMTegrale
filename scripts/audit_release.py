@@ -14,7 +14,7 @@ from check_secrets import MAX_SCAN_BYTES, scan_paths, scan_text
 
 FORBIDDEN_WHEEL_PARTS = frozenset({"tests", "private", "releases", "content"})
 SOURCE_SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
-MIGRATION_NAME = "0029_operational_sequence_reconciliation.py"
+MIGRATION_NAME = "0030_taf_preferences.py"
 OPERATOR_MEMBER = "app/operational_sequence_tool.py"
 HELPER_MEMBER = "app/operational_sequence_reconciliation_v1.py"
 OPERATOR_MODES = ["check", "apply"]

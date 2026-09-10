@@ -1,5 +1,12 @@
 # Changements
 
+## 4.9.0 - 10 septembre 2026
+
+- ajout des vœux TAF ordonnés, facultatifs et auto-déclarés, avec catalogue canonique des dix TAF ;
+- édition atomique dans « Mes vœux de TAF », présentation V1 dans le classement et divulgation complète à la demande ;
+- filtres V1, Top 3 et tout vœu, tendances TAF et détail des participants par position ;
+- aucune capacité, prédiction d'admission ou restriction de campus, avec validation serveur et migration additive dédiée.
+
 ## 4.8.0 - 23 juillet 2026
 
 - espace unique **Résultats** avec vues Par UE, Évaluations et Nouveautés ;

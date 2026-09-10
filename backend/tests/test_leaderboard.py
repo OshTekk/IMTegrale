@@ -217,6 +217,7 @@ def test_opt_in_wait_visibility_withdrawal_and_dense_ties(
         "is_self": True,
         "freshness": "current",
         "verified_at": alone_entry["verified_at"],
+        "taf_wishes": [],
     }
     assert alone_entry["verified_at"] is not None
     owner_campus_change = client.patch(
@@ -248,6 +249,7 @@ def test_opt_in_wait_visibility_withdrawal_and_dense_ties(
             "is_self",
             "verified_at",
             "freshness",
+            "taf_wishes",
         }
         for entry in visible_to_alpha["board"]["entries"]
     )

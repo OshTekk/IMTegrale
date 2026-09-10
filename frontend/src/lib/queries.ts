@@ -30,7 +30,14 @@ import {
 } from "../generated/api/sdk.gen";
 import { ApiError } from "./api";
 import { apiData, throwOnApiError } from "./generatedApi";
-import type { LeaderboardMetric, LearningAttemptCreate, LearningProgressUpdate, Session } from "../types";
+import type {
+  LeaderboardMetric,
+  LearningAttemptCreate,
+  LearningProgressUpdate,
+  Session,
+  TafCode,
+  TafScope,
+} from "../types";
 
 export const queryKeys = {
   session: ["session"] as const,
@@ -66,8 +73,9 @@ export const queryKeys = {
   learningAttempts: (accountId: string, catalogVersion: string) =>
     ["account", accountId, "learning", catalogVersion, "attempts"] as const,
   leaderboardRoot: (accountId: string) => ["account", accountId, "leaderboard"] as const,
-  leaderboard: (accountId: string, metric: string, campus: string, cohort: string) =>
-    ["account", accountId, "leaderboard", metric, campus, cohort] as const,
+  leaderboard: (accountId: string, metric: string, campus: string, cohort: string, taf: string, tafScope: TafScope) =>
+    ["account", accountId, "leaderboard", metric, campus, cohort, taf, tafScope] as const,
+  tafWishes: (accountId: string) => ["account", accountId, "leaderboard", "taf-wishes"] as const,
 };
 
 function sessionAccountId(session: Session | undefined): string | null {
@@ -463,15 +471,27 @@ export function useDisconnectCalendar() {
   });
 }
 
-export function useLeaderboard(metric: LeaderboardMetric, campus: string, cohort: string) {
+export function useLeaderboard(
+  metric: LeaderboardMetric,
+  campus: string,
+  cohort: string,
+  taf: TafCode | null = null,
+  tafScope: TafScope = "any",
+) {
   const client = useQueryClient();
   const accountId = currentAccountId(client);
   return useQuery({
-    queryKey: queryKeys.leaderboard(accountId, metric, campus, cohort || "default"),
+    queryKey: queryKeys.leaderboard(accountId, metric, campus, cohort || "default", taf ?? "all", tafScope),
     queryFn: () =>
       apiData(
         leaderboardGetLeaderboard({
-          query: { metric, campus, cohort: cohort || undefined },
+          query: {
+            metric,
+            campus,
+            cohort: cohort || undefined,
+            taf: taf ?? undefined,
+            taf_scope: tafScope,
+          },
           throwOnError: throwOnApiError,
         }),
       ),

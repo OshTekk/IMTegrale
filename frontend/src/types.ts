@@ -569,6 +569,36 @@ export interface SettingsView {
 export type Campus = "rennes" | "brest" | "nantes" | "other" | "unknown";
 export type Cohort = "1a" | "2a" | "3a" | "higher" | "atypical" | "unknown";
 export type LeaderboardMetric = "gpa" | "average";
+export type TafCode = "NetCloud" | "ILSD" | "OPE" | "STAR" | "Cyber" | "COUAD" | "SEH" | "Dasci" | "HEALTH" | "TERO";
+export type TafCategory = "CORE" | "COMPLEMENTARY";
+export type TafScope = "v1" | "top3" | "any";
+
+export interface TafCatalogItem {
+  code: TafCode;
+  name: string;
+  campus: "Rennes" | "Brest";
+  category: TafCategory;
+  display_category: "Cœur de métier" | "Complémentaires";
+}
+
+export interface TafWish extends TafCatalogItem {
+  rank: number;
+}
+
+export interface TafTrend extends TafCatalogItem {
+  v1_count: number;
+  top3_count: number;
+  any_count: number;
+}
+
+export interface TafWishesView {
+  catalog: TafCatalogItem[];
+  wishes: TafWish[];
+  participant_state: "not_joined" | "pending" | "active" | "suspended";
+  can_edit: boolean;
+  updated_at: string | null;
+  disclaimer: string;
+}
 
 export interface LeaderboardEntry {
   rank: number | null;
@@ -577,6 +607,7 @@ export interface LeaderboardEntry {
   verified_at: string | null;
   freshness: "current" | "recommended" | "stale";
   is_self: boolean;
+  taf_wishes: TafWish[];
 }
 
 export interface LeaderboardView {
@@ -650,6 +681,10 @@ export interface LeaderboardView {
     calculated_at: string;
     participant_count: number;
     entries: LeaderboardEntry[];
+    taf_filter: TafCode | null;
+    taf_scope: TafScope;
+    taf_disclaimer: string;
+    taf_trends: TafTrend[];
   } | null;
 }
 

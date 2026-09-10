@@ -3449,6 +3449,49 @@
               }
             ],
             "title": "Segment"
+          },
+          "taf_disclaimer": {
+            "title": "Taf Disclaimer",
+            "type": "string"
+          },
+          "taf_filter": {
+            "anyOf": [
+              {
+                "enum": [
+                  "NetCloud",
+                  "ILSD",
+                  "OPE",
+                  "STAR",
+                  "Cyber",
+                  "COUAD",
+                  "SEH",
+                  "Dasci",
+                  "HEALTH",
+                  "TERO"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taf Filter"
+          },
+          "taf_scope": {
+            "enum": [
+              "v1",
+              "top3",
+              "any"
+            ],
+            "title": "Taf Scope",
+            "type": "string"
+          },
+          "taf_trends": {
+            "items": {
+              "$ref": "#/components/schemas/TafTrendResponse"
+            },
+            "title": "Taf Trends",
+            "type": "array"
           }
         },
         "required": [
@@ -3458,7 +3501,11 @@
           "segment",
           "calculated_at",
           "participant_count",
-          "entries"
+          "entries",
+          "taf_filter",
+          "taf_scope",
+          "taf_disclaimer",
+          "taf_trends"
         ],
         "title": "LeaderboardBoardResponse",
         "type": "object"
@@ -3531,6 +3578,13 @@
             "title": "Score",
             "type": "number"
           },
+          "taf_wishes": {
+            "items": {
+              "$ref": "#/components/schemas/TafWishResponse"
+            },
+            "title": "Taf Wishes",
+            "type": "array"
+          },
           "verified_at": {
             "anyOf": [
               {
@@ -3550,7 +3604,8 @@
           "score",
           "verified_at",
           "freshness",
-          "is_self"
+          "is_self",
+          "taf_wishes"
         ],
         "title": "LeaderboardEntryResponse",
         "type": "object"
@@ -9828,6 +9883,300 @@
         "title": "SyncStartResponse",
         "type": "object"
       },
+      "TafCatalogItemResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "campus": {
+            "enum": [
+              "Rennes",
+              "Brest"
+            ],
+            "title": "Campus",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "CORE",
+              "COMPLEMENTARY"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "NetCloud",
+              "ILSD",
+              "OPE",
+              "STAR",
+              "Cyber",
+              "COUAD",
+              "SEH",
+              "Dasci",
+              "HEALTH",
+              "TERO"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "display_category": {
+            "enum": [
+              "Cœur de métier",
+              "Complémentaires"
+            ],
+            "title": "Display Category",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "campus",
+          "category",
+          "display_category"
+        ],
+        "title": "TafCatalogItemResponse",
+        "type": "object"
+      },
+      "TafTrendResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "any_count": {
+            "title": "Any Count",
+            "type": "integer"
+          },
+          "campus": {
+            "enum": [
+              "Rennes",
+              "Brest"
+            ],
+            "title": "Campus",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "CORE",
+              "COMPLEMENTARY"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "NetCloud",
+              "ILSD",
+              "OPE",
+              "STAR",
+              "Cyber",
+              "COUAD",
+              "SEH",
+              "Dasci",
+              "HEALTH",
+              "TERO"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "display_category": {
+            "enum": [
+              "Cœur de métier",
+              "Complémentaires"
+            ],
+            "title": "Display Category",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "top3_count": {
+            "title": "Top3 Count",
+            "type": "integer"
+          },
+          "v1_count": {
+            "title": "V1 Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "campus",
+          "category",
+          "display_category",
+          "v1_count",
+          "top3_count",
+          "any_count"
+        ],
+        "title": "TafTrendResponse",
+        "type": "object"
+      },
+      "TafWishReplaceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/TafWishRequest"
+            },
+            "maxItems": 10,
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "wishes"
+        ],
+        "title": "TafWishReplaceRequest",
+        "type": "object"
+      },
+      "TafWishRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "rank": {
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "rank"
+        ],
+        "title": "TafWishRequest",
+        "type": "object"
+      },
+      "TafWishResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "campus": {
+            "enum": [
+              "Rennes",
+              "Brest"
+            ],
+            "title": "Campus",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "CORE",
+              "COMPLEMENTARY"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "NetCloud",
+              "ILSD",
+              "OPE",
+              "STAR",
+              "Cyber",
+              "COUAD",
+              "SEH",
+              "Dasci",
+              "HEALTH",
+              "TERO"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "display_category": {
+            "enum": [
+              "Cœur de métier",
+              "Complémentaires"
+            ],
+            "title": "Display Category",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "campus",
+          "category",
+          "display_category",
+          "rank"
+        ],
+        "title": "TafWishResponse",
+        "type": "object"
+      },
+      "TafWishesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "catalog": {
+            "items": {
+              "$ref": "#/components/schemas/TafCatalogItemResponse"
+            },
+            "title": "Catalog",
+            "type": "array"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "participant_state": {
+            "enum": [
+              "not_joined",
+              "pending",
+              "active",
+              "suspended"
+            ],
+            "title": "Participant State",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "wishes": {
+            "items": {
+              "$ref": "#/components/schemas/TafWishResponse"
+            },
+            "title": "Wishes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "catalog",
+          "wishes",
+          "participant_state",
+          "can_edit",
+          "updated_at",
+          "disclaimer"
+        ],
+        "title": "TafWishesResponse",
+        "type": "object"
+      },
       "TelegramSettingsResponse": {
         "additionalProperties": false,
         "properties": {
@@ -10178,7 +10527,7 @@
   },
   "info": {
     "title": "IMTégrale API",
-    "version": "4.8.0"
+    "version": "4.9.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -15767,6 +16116,38 @@
               ],
               "title": "Cohort"
             }
+          },
+          {
+            "in": "query",
+            "name": "taf",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Taf"
+            }
+          },
+          {
+            "in": "query",
+            "name": "taf_scope",
+            "required": false,
+            "schema": {
+              "default": "any",
+              "enum": [
+                "v1",
+                "top3",
+                "any"
+              ],
+              "title": "Taf Scope",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16213,6 +16594,236 @@
           }
         },
         "summary": "Activate Leaderboard",
+        "tags": [
+          "leaderboard"
+        ]
+      }
+    },
+    "/api/v1/leaderboard/taf-wishes": {
+      "get": {
+        "operationId": "leaderboard_get_taf_wishes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TafWishesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête refusée"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentification requise"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Action interdite"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Ressource introuvable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflit d'état"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête trop volumineuse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation impossible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Limite temporaire atteinte"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service temporairement indisponible"
+          }
+        },
+        "summary": "Get Taf Wishes",
+        "tags": [
+          "leaderboard"
+        ]
+      },
+      "put": {
+        "operationId": "leaderboard_replace_taf_wishes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TafWishReplaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TafWishesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête refusée"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentification requise"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Action interdite"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Ressource introuvable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflit d'état"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête trop volumineuse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation impossible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Limite temporaire atteinte"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service temporairement indisponible"
+          }
+        },
+        "summary": "Replace Taf Wishes",
         "tags": [
           "leaderboard"
         ]

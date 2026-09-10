@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   BookOpenCheck,
@@ -15,6 +15,7 @@ import {
   Trophy,
   UserRoundCheck,
   Users,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "../components/EmptyState";
@@ -23,12 +24,15 @@ import { useToast } from "../components/Toast";
 import {
   leaderboardActivateLeaderboard,
   leaderboardEraseLeaderboardData,
+  leaderboardGetTafWishes,
+  leaderboardReplaceTafWishes,
   leaderboardWithdrawFromLeaderboard,
 } from "../generated/api/sdk.gen";
 import { formatDate, formatNumber } from "../lib/format";
 import { apiData, throwOnApiError } from "../lib/generatedApi";
 import { queryKeys, useLeaderboard, useSession } from "../lib/queries";
-import type { Campus, LeaderboardMetric, LeaderboardView } from "../types";
+import { reorderTafWishes, sameTafOrder, tafPositionLabel, withTafRank } from "../lib/taf";
+import type { Campus, LeaderboardMetric, LeaderboardView, TafCode, TafScope, TafWish, TafWishesView } from "../types";
 
 const CAMPUS_LABELS: Record<Campus, string> = {
   rennes: "Rennes",
@@ -448,12 +452,204 @@ function PendingView({ view, onManage }: { view: LeaderboardView; onManage: () =
   );
 }
 
+function TafWishesPanel({
+  data,
+  isPending,
+  isError,
+  error,
+  saving,
+  mutationError,
+  onSave,
+  onRetry,
+}: {
+  data: TafWishesView | undefined;
+  isPending: boolean;
+  isError: boolean;
+  error: Error | null;
+  saving: boolean;
+  mutationError: Error | null;
+  onSave: (wishes: Array<{ code: TafCode; rank: number }>) => void;
+  onRetry: () => void;
+}) {
+  const [draft, setDraft] = useState<TafWish[]>([]);
+
+  useEffect(() => {
+    if (data) setDraft(data.wishes);
+  }, [data]);
+
+  if (isPending) {
+    return (
+      <section className="taf-wishes-panel" aria-label="Chargement de Mes vœux de TAF" aria-busy="true">
+        <div className="skeleton taf-wishes-skeleton" />
+      </section>
+    );
+  }
+  if (isError || !data) {
+    return (
+      <section className="taf-wishes-panel taf-wishes-error" aria-labelledby="taf-wishes-heading">
+        <h2 id="taf-wishes-heading">Impossible de charger tes vœux</h2>
+        <p>{error?.message ?? "Réessaie dans quelques instants."}</p>
+        <button className="secondary-button" type="button" onClick={onRetry}>
+          Réessayer
+        </button>
+      </section>
+    );
+  }
+
+  const selectedCodes = new Set(draft.map((wish) => wish.code));
+  const dirty = !sameTafOrder(draft, data.wishes);
+  const categories: Array<{ code: TafWish["category"]; label: string }> = [
+    { code: "CORE", label: "Cœur de métier" },
+    { code: "COMPLEMENTARY", label: "Complémentaires" },
+  ];
+
+  return (
+    <section className="taf-wishes-panel" aria-labelledby="taf-wishes-heading">
+      <header className="taf-wishes-header">
+        <div>
+          <h2 id="taf-wishes-heading">Mes vœux de TAF</h2>
+          <p>Déclare les TAF qui t&apos;intéressent et ordonne-les. La liste peut rester vide.</p>
+        </div>
+      </header>
+
+      <p className="taf-disclaimer" role="note">
+        {data.disclaimer}
+      </p>
+
+      <div className="taf-editor-layout">
+        <div className="taf-catalog" aria-label="Catalogue des TAF autorisés">
+          {categories.map((category) => (
+            <section
+              className="taf-category-group"
+              key={category.code}
+              aria-labelledby={`taf-category-${category.code}`}
+            >
+              <div className="taf-category-heading">
+                <h3 id={`taf-category-${category.code}`}>{category.label}</h3>
+                <span>{data.catalog.filter((item) => item.category === category.code).length} TAF</span>
+              </div>
+              <div className="taf-option-list">
+                {data.catalog
+                  .filter((item) => item.category === category.code)
+                  .map((item) => {
+                    const selected = selectedCodes.has(item.code);
+                    return (
+                      <button
+                        className={`taf-option-card${selected ? " is-selected" : ""}`}
+                        key={item.code}
+                        disabled={selected}
+                        aria-pressed={selected}
+                        onClick={() => setDraft((current) => [...current, { ...item, rank: current.length + 1 }])}
+                      >
+                        <span className="taf-option-code">{item.code}</span>
+                        <strong>{item.name}</strong>
+                        <span className="taf-option-campus">{item.campus}</span>
+                        {selected && <Check size={16} aria-label="Déjà sélectionné" />}
+                      </button>
+                    );
+                  })}
+              </div>
+            </section>
+          ))}
+        </div>
+
+        <aside className="taf-selected-panel" aria-labelledby="taf-selected-heading">
+          <div className="taf-selected-heading">
+            <div>
+              <h3 id="taf-selected-heading">Mes préférences</h3>
+            </div>
+            <span>{draft.length}/10</span>
+          </div>
+          {draft.length === 0 ? (
+            <div className="taf-empty-state">
+              <strong>Aucun vœu renseigné</strong>
+              <p>La déclaration est facultative. Ajoute un TAF depuis le catalogue si tu le souhaites.</p>
+            </div>
+          ) : (
+            <ol className="taf-selected-list" aria-label="Ordre des vœux TAF">
+              {draft.map((wish, index) => (
+                <li key={wish.code} className="taf-selected-item">
+                  <span className="taf-position" aria-label={`${tafPositionLabel(wish.rank)} pour ${wish.name}`}>
+                    {tafPositionLabel(wish.rank)}
+                  </span>
+                  <div className="taf-selected-copy">
+                    <strong>{wish.code}</strong>
+                    <span>{wish.name}</span>
+                    <small>{wish.campus}</small>
+                  </div>
+                  <div className="taf-order-controls">
+                    <button
+                      className="icon-button"
+                      onClick={() => setDraft((current) => reorderTafWishes(current, index, -1))}
+                      disabled={index === 0}
+                      aria-label={`Monter ${wish.code} depuis ${tafPositionLabel(wish.rank)}`}
+                    >
+                      <span aria-hidden="true">↑</span>
+                    </button>
+                    <button
+                      className="icon-button"
+                      onClick={() => setDraft((current) => reorderTafWishes(current, index, 1))}
+                      disabled={index === draft.length - 1}
+                      aria-label={`Descendre ${wish.code} depuis ${tafPositionLabel(wish.rank)}`}
+                    >
+                      <span aria-hidden="true">↓</span>
+                    </button>
+                    <button
+                      className="icon-button taf-remove-button"
+                      onClick={() =>
+                        setDraft((current) =>
+                          current
+                            .filter((item) => item.code !== wish.code)
+                            .map((item, position) => ({ ...item, rank: position + 1 })),
+                        )
+                      }
+                      aria-label={`Supprimer ${wish.code} de mes vœux`}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </aside>
+      </div>
+
+      <footer className="taf-wishes-footer">
+        <p className={mutationError ? "taf-save-status is-error" : "taf-save-status"} role="status" aria-live="polite">
+          {saving
+            ? "Enregistrement en cours…"
+            : mutationError
+              ? mutationError.message
+              : dirty
+                ? "Modifications non enregistrées"
+                : data.updated_at
+                  ? `Enregistré le ${formatDate(data.updated_at)}`
+                  : "Aucune modification à enregistrer"}
+        </p>
+        <div className="taf-wishes-actions">
+          <button className="secondary-button" onClick={() => setDraft(data.wishes)} disabled={!dirty || saving}>
+            Annuler
+          </button>
+          <button className="primary-button" onClick={() => onSave(withTafRank(draft))} disabled={!dirty || saving}>
+            {saving ? <span className="spinner" /> : null} Enregistrer mes vœux
+          </button>
+        </div>
+      </footer>
+    </section>
+  );
+}
+
 function ActiveLeaderboard({
   view,
   metric,
   setMetric,
   campus,
   setCampus,
+  tafFilter,
+  setTafFilter,
+  tafScope,
+  setTafScope,
   onRules,
   onManage,
 }: {
@@ -462,6 +658,10 @@ function ActiveLeaderboard({
   setMetric: (value: LeaderboardMetric) => void;
   campus: string;
   setCampus: (value: string) => void;
+  tafFilter: TafCode | null;
+  setTafFilter: (value: TafCode | null) => void;
+  tafScope: TafScope;
+  setTafScope: (value: TafScope) => void;
   onRules: () => void;
   onManage: () => void;
 }) {
@@ -499,6 +699,34 @@ function ActiveLeaderboard({
               <option value="other">Autres campus</option>
             </select>
           </label>
+          <label>
+            <span className="sr-only">Filtrer par TAF</span>
+            <select
+              aria-label="Filtrer par TAF"
+              value={tafFilter ?? "all"}
+              onChange={(event) => setTafFilter(event.target.value === "all" ? null : (event.target.value as TafCode))}
+            >
+              <option value="all">Tous les TAF</option>
+              {(board?.taf_trends ?? []).map((trend) => (
+                <option value={trend.code} key={trend.code}>
+                  {trend.code} · {trend.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span className="sr-only">Portée du filtre TAF</span>
+            <select
+              aria-label="Portée du filtre TAF"
+              value={tafScope}
+              disabled={!tafFilter}
+              onChange={(event) => setTafScope(event.target.value as TafScope)}
+            >
+              <option value="v1">V1 seulement</option>
+              <option value="top3">Top 3</option>
+              <option value="any">Tout vœu</option>
+            </select>
+          </label>
         </div>
       </section>
 
@@ -511,7 +739,11 @@ function ActiveLeaderboard({
             <h2>
               {board?.participant_count ?? 0} participant{board?.participant_count === 1 ? "" : "s"}
             </h2>
-            <p>Notes PASS pondérées par les ECTS officiels COMPETENCES, avec fraîcheur visible pour chaque profil.</p>
+            <p>
+              {tafFilter
+                ? `Participants ayant déclaré ${tafFilter} · leur rang reste celui du classement actuel.`
+                : "Notes PASS pondérées par les ECTS officiels COMPETENCES, avec fraîcheur visible pour chaque profil."}
+            </p>
           </div>
           <div className="board-actions">
             <button className="icon-button" type="button" onClick={onRules} aria-label="Voir les règles" title="Règles">
@@ -533,41 +765,77 @@ function ActiveLeaderboard({
             <table className="leaderboard-table">
               <thead>
                 <tr>
-                  <th>Rang</th>
-                  <th>Identité PASS</th>
-                  <th>{metric === "gpa" ? "GPA" : "Moyenne"}</th>
+                  <th scope="col">Rang</th>
+                  <th scope="col">Identité PASS</th>
+                  <th scope="col">Vœux TAF</th>
+                  <th scope="col">{metric === "gpa" ? "GPA" : "Moyenne"}</th>
                 </tr>
               </thead>
               <tbody>
-                {board.entries.map((entry, index) => (
-                  <tr
-                    key={`${entry.rank ?? "stale"}-${entry.official_name}-${index}`}
-                    className={`${entry.is_self ? "is-self " : ""}${entry.freshness === "stale" ? "is-stale" : ""}`.trim()}
-                  >
-                    <td>
-                      <span
-                        className={`rank-mark rank-${entry.rank !== null && entry.rank <= 3 ? entry.rank : "other"}`}
-                        aria-label={entry.rank === null ? "Rang suspendu jusqu'à actualisation" : `Rang ${entry.rank}`}
-                      >
-                        {entry.rank ?? "—"}
-                      </span>
-                    </td>
-                    <td>
-                      <strong>{entry.official_name}</strong>
-                      {entry.is_self && <span className="self-pill">Toi</span>}
-                      <small className="leaderboard-verification">
-                        Vérifié le {entry.verified_at ? formatDate(entry.verified_at, false) : "—"}
-                        <span className={`freshness-state freshness-${entry.freshness}`}>
-                          <i />
-                          {FRESHNESS_LABELS[entry.freshness]}
+                {board.entries.map((entry, index) => {
+                  const displayedWish = tafFilter
+                    ? entry.taf_wishes.find((wish) => wish.code === tafFilter)
+                    : entry.taf_wishes[0];
+                  return (
+                    <tr
+                      key={`${entry.rank ?? "stale"}-${entry.official_name}-${index}`}
+                      className={`${entry.is_self ? "is-self " : ""}${entry.freshness === "stale" ? "is-stale" : ""}`.trim()}
+                    >
+                      <td>
+                        <span
+                          className={`rank-mark rank-${entry.rank !== null && entry.rank <= 3 ? entry.rank : "other"}`}
+                          aria-label={
+                            entry.rank === null ? "Rang suspendu jusqu'à actualisation" : `Rang ${entry.rank}`
+                          }
+                        >
+                          {entry.rank ?? "—"}
                         </span>
-                      </small>
-                    </td>
-                    <td>
-                      <strong>{scoreLabel(metric, entry.score)}</strong>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>
+                        <strong>{entry.official_name}</strong>
+                        {entry.is_self && <span className="self-pill">Toi</span>}
+                        <small className="leaderboard-verification">
+                          Vérifié le {entry.verified_at ? formatDate(entry.verified_at, false) : "—"}
+                          <span className={`freshness-state freshness-${entry.freshness}`}>
+                            <i />
+                            {FRESHNESS_LABELS[entry.freshness]}
+                          </span>
+                        </small>
+                      </td>
+                      <td className="taf-ranking-cell">
+                        {displayedWish ? (
+                          <details className="taf-inline-disclosure">
+                            <summary>
+                              <strong>
+                                {tafPositionLabel(displayedWish.rank)} · {displayedWish.code}
+                              </strong>
+                              <small>
+                                {entry.taf_wishes.length} vœu{entry.taf_wishes.length > 1 ? "x" : ""}
+                              </small>
+                            </summary>
+                            <ol aria-label={`Vœux TAF de ${entry.official_name}`}>
+                              {entry.taf_wishes.map((wish) => (
+                                <li key={wish.code}>
+                                  <strong>
+                                    {tafPositionLabel(wish.rank)} · {wish.code}
+                                  </strong>
+                                  <span>
+                                    {wish.name} · {wish.campus}
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
+                        ) : (
+                          <span className="taf-none">Aucun vœu renseigné</span>
+                        )}
+                      </td>
+                      <td>
+                        <strong>{scoreLabel(metric, entry.score)}</strong>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -584,6 +852,54 @@ function ActiveLeaderboard({
           </span>
           <span>Calculé {formatDate(board?.calculated_at)}</span>
         </footer>
+      </section>
+
+      <section className="taf-trends-panel" aria-labelledby="taf-trends-heading">
+        <header className="taf-trends-header">
+          <div>
+            <span className="section-kicker">Analyse déclarative</span>
+            <h2 id="taf-trends-heading">Tendances TAF</h2>
+            <p>
+              Déclarations en V1, dans le Top 3 ou à tout rang. Sélectionne une carte pour voir les personnes
+              concernées.
+            </p>
+          </div>
+        </header>
+        <p className="taf-disclaimer" role="note">
+          {board?.taf_disclaimer}
+        </p>
+        <div className="taf-trends-grid">
+          {(board?.taf_trends ?? []).map((trend) => (
+            <article className={`taf-trend-card${tafFilter === trend.code ? " is-active" : ""}`} key={trend.code}>
+              <button
+                className="taf-trend-select"
+                type="button"
+                aria-pressed={tafFilter === trend.code}
+                onClick={() => {
+                  setTafFilter(trend.code);
+                  setTafScope("any");
+                }}
+              >
+                <span className="taf-trend-code">{trend.code}</span>
+                <strong>{trend.name}</strong>
+                <span className="taf-option-campus">{trend.campus}</span>
+                <span className="taf-trend-hint">Voir les participants</span>
+              </button>
+              <dl className="taf-trend-counts">
+                {[
+                  ["V1", trend.v1_count],
+                  ["Top 3", trend.top3_count],
+                  ["Tout vœu", trend.any_count],
+                ].map(([label, count]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{count}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          ))}
+        </div>
       </section>
     </>
   );
@@ -677,7 +993,9 @@ function PrivacyModal({
 export function LeaderboardPage() {
   const [metric, setMetric] = useState<LeaderboardMetric>("gpa");
   const [campusFilter, setCampusFilter] = useState("all");
-  const leaderboard = useLeaderboard(metric, campusFilter, "");
+  const [tafFilter, setTafFilter] = useState<TafCode | null>(null);
+  const [tafScope, setTafScope] = useState<TafScope>("any");
+  const leaderboard = useLeaderboard(metric, campusFilter, "", tafFilter, tafScope);
   const session = useSession();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -687,6 +1005,33 @@ export function LeaderboardPage() {
   const [waitAccepted, setWaitAccepted] = useState(false);
   const accountId = session.data?.account?.id ?? "anonymous";
   const rootKey = queryKeys.leaderboardRoot(accountId);
+  const tafWishes = useQuery<TafWishesView>({
+    queryKey: queryKeys.tafWishes(accountId),
+    queryFn: () => apiData(leaderboardGetTafWishes({ throwOnError: throwOnApiError })),
+    enabled: leaderboard.data?.state === "pending" || leaderboard.data?.state === "active",
+    staleTime: 30_000,
+    retry: false,
+  });
+  const replaceTaf = useMutation({
+    mutationFn: (wishes: Array<{ code: TafCode; rank: number }>) =>
+      apiData(
+        leaderboardReplaceTafWishes({
+          body: { wishes },
+          throwOnError: throwOnApiError,
+        }),
+      ),
+    onSuccess: (next) => {
+      queryClient.setQueryData(queryKeys.tafWishes(accountId), next);
+      queryClient.invalidateQueries({ queryKey: rootKey });
+    },
+  });
+
+  const saveTafWishes = (wishes: Array<{ code: TafCode; rank: number }>) => {
+    replaceTaf.mutate(wishes, {
+      onSuccess: () => showToast("Tes vœux de TAF ont été enregistrés."),
+      onError: (error) => showToast(error.message, "error"),
+    });
+  };
 
   const applyMutationView = (next: LeaderboardView) => {
     queryClient.setQueriesData<LeaderboardView>({ queryKey: rootKey }, (current) =>
@@ -728,6 +1073,7 @@ export function LeaderboardPage() {
     onSuccess: (next) => {
       applyMutationView(next);
       setPrivacyOpen(false);
+      queryClient.removeQueries({ queryKey: queryKeys.tafWishes(accountId) });
       showToast("Données de classement effacées");
     },
     onError: (error) => showToast(error.message, "error"),
@@ -735,6 +1081,7 @@ export function LeaderboardPage() {
 
   const view = leaderboard.data;
   const privacyPending = withdraw.isPending || erase.isPending;
+  const tafMutationError = replaceTaf.error instanceof Error ? replaceTaf.error : null;
   const stateDescription = useMemo(() => {
     if (!view) return "";
     if (view.state === "active") return "Deux classements distincts, calculés uniquement depuis les données PASS.";
@@ -794,17 +1141,50 @@ export function LeaderboardPage() {
           pending={join.isPending}
         />
       )}
-      {view.state === "pending" && <PendingView view={view} onManage={() => setPrivacyOpen(true)} />}
+      {view.state === "pending" && (
+        <>
+          <PendingView view={view} onManage={() => setPrivacyOpen(true)} />
+          <TafWishesPanel
+            data={tafWishes.data}
+            isPending={tafWishes.isPending}
+            isError={tafWishes.isError}
+            error={tafWishes.error}
+            saving={replaceTaf.isPending}
+            mutationError={tafMutationError}
+            onSave={saveTafWishes}
+            onRetry={() => tafWishes.refetch()}
+          />
+        </>
+      )}
       {view.state === "active" && (
-        <ActiveLeaderboard
-          view={view}
-          metric={metric}
-          setMetric={setMetric}
-          campus={campusFilter}
-          setCampus={setCampusFilter}
-          onRules={() => setRulesOpen(true)}
-          onManage={() => setPrivacyOpen(true)}
-        />
+        <>
+          <TafWishesPanel
+            data={tafWishes.data}
+            isPending={tafWishes.isPending}
+            isError={tafWishes.isError}
+            error={tafWishes.error}
+            saving={replaceTaf.isPending}
+            mutationError={tafMutationError}
+            onSave={saveTafWishes}
+            onRetry={() => tafWishes.refetch()}
+          />
+          <ActiveLeaderboard
+            view={view}
+            metric={metric}
+            setMetric={setMetric}
+            campus={campusFilter}
+            setCampus={setCampusFilter}
+            tafFilter={tafFilter}
+            setTafFilter={(value) => {
+              setTafFilter(value);
+              if (!value) setTafScope("any");
+            }}
+            tafScope={tafScope}
+            setTafScope={setTafScope}
+            onRules={() => setRulesOpen(true)}
+            onManage={() => setPrivacyOpen(true)}
+          />
+        </>
       )}
       {view.state === "suspended" && (
         <section className="leaderboard-suspended">
