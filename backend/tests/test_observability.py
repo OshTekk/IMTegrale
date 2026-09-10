@@ -32,7 +32,11 @@ def test_expected_database_revision_matches_the_single_alembic_head() -> None:
     config = Config(repository_root / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    assert script.get_heads() == [EXPECTED_DATABASE_REVISION]
+    # The release contains the reviewed 0030 migration for provenance, but
+    # M2 TAF V2 is explicitly bound to the already deployed 0029 schema and
+    # must not make readiness depend on executing that migration.
+    assert EXPECTED_DATABASE_REVISION == "0029"
+    assert script.get_heads() == ["0030"]
 
 
 def test_http_response_has_a_valid_correlation_id(client) -> None:  # noqa: ANN001
