@@ -630,7 +630,12 @@ def _process_calendar_job(claim: JobClaim) -> None:
             return
     from app.services.calendar_feed import refresh_subscription
 
-    refresh_subscription(claim.account_id)
+    refresh_subscription(
+        claim.account_id,
+        calendar_job_id=claim.id,
+        attempt=claim.attempts,
+        correlation_id=claim.correlation_id,
+    )
 
 
 def _deliver_outbox(claim: OutboxClaim) -> None:
@@ -739,15 +744,19 @@ def process_one(
                 _process_calendar_job(claim)
         except Exception as exc:
             finish_job(claim, success=False, error_code="JOB_HANDLER_FAILED", retryable=True)
+            failure_extra = {
+                "event": "durable_job",
+                "job_kind": kind,
+                "job_status": "retry",
+                "error_type": type(exc).__name__,
+                "attempt": claim.attempts,
+                "correlation_id": claim.correlation_id,
+            }
+            if kind == "calendar":
+                failure_extra["calendar_job_id"] = claim.id
             logger.error(
                 "durable_job_failed",
-                extra={
-                    "event": "durable_job",
-                    "job_kind": kind,
-                    "job_status": "retry",
-                    "error_type": type(exc).__name__,
-                    "attempt": claim.attempts,
-                },
+                extra=failure_extra,
             )
         else:
             finish_job(claim, success=True)

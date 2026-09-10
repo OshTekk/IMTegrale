@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import ipaddress
+import logging
 import math
 import re
 import socket
@@ -30,6 +32,7 @@ from app.limits import (
     MAX_CALENDAR_FEED_BYTES,
 )
 from app.models import Account, CalendarEvent, CalendarFetchAttempt, CalendarSubscription
+from app.observability import current_correlation_id, valid_correlation_id
 from app.security import cipher_for, ensure_utc, token_digest, token_digests
 from app.services.events import record_event
 
@@ -44,12 +47,22 @@ CALENDAR_CONNECT_LIMIT = 3
 CALENDAR_FETCH_ATTEMPT_RETENTION = timedelta(days=7)
 CALENDAR_FETCH_TIMEOUT = (5, 20)
 CALENDAR_UPSTREAM_MIN_INTERVAL_SECONDS = 1.0
+CALENDAR_SYNC_LOCK_NATIVE_ERROR = "CALENDAR_SYNC_LOCK_NATIVE_ERROR"
+CALENDAR_SYNC_LOCK_OPERATIONS = (
+    "CREATE_LOCK_DIRECTORY",
+    "OPEN_LOCK_FILE",
+    "FLOCK_ACQUIRE",
+    "FLOCK_RELEASE",
+)
+CALENDAR_SYNC_LOCK_PATH_ROLES = ("LOCK_DIRECTORY", "LOCK_FILE")
+CALENDAR_SYNC_LOCK_SOURCE_COMPONENT = "calendar_feed"
 _LOGIN_PATTERN = re.compile(r"^[A-Za-z0-9._-]{2,80}@imta\.fr$", re.IGNORECASE)
 _CHECK_PATTERN = re.compile(r"^[a-fA-F0-9]{32}$")
 _CONTROL_PATTERN = re.compile(r"[\x00-\x1f\x7f]+")
 _UPSTREAM_LOCK = threading.Lock()
 _UPSTREAM_LAST_CALL = 0.0
 _CONNECT_ADMISSION_LOCK = threading.Lock()
+logger = logging.getLogger(__name__)
 
 
 class CalendarFeedError(RuntimeError):
@@ -605,20 +618,124 @@ def disconnect_feed(db: Session, account: Account, *, actor: str) -> None:
     db.commit()
 
 
+def _safe_calendar_lock_path(path_role: str) -> str:
+    """Return a stable path role without exposing the account-derived filename."""
+
+    return path_role if path_role in CALENDAR_SYNC_LOCK_PATH_ROLES else "LOCK_FILE"
+
+
+def _safe_calendar_lock_root(directory: Path) -> str:
+    """Return the configured lock root, or a stable classification if unsafe."""
+
+    rendered = str(directory.absolute())
+    if any(ord(character) < 0x20 or ord(character) == 0x7F for character in rendered):
+        return "LOCK_ROOT"
+    return rendered
+
+
+def _log_calendar_native_error(
+    exc: OSError,
+    *,
+    operation: str,
+    directory: Path,
+    path_role: str,
+    calendar_job_id: str | None,
+    attempt: int | None,
+    correlation_id: str | None,
+) -> None:
+    """Log one safe, structured record at the native calendar lock boundary."""
+
+    native_errno = exc.errno if type(exc.errno) is int else None
+    try:
+        logger.error(
+            "calendar_sync_lock_native_error",
+            extra={
+                "event": CALENDAR_SYNC_LOCK_NATIVE_ERROR,
+                "operation": operation,
+                "native_errno": native_errno,
+                "errno_name": errno.errorcode.get(native_errno),
+                "path_role": path_role,
+                "safe_path": _safe_calendar_lock_path(path_role),
+                "lock_root": _safe_calendar_lock_root(directory),
+                "calendar_job_id": calendar_job_id if type(calendar_job_id) is str else None,
+                "attempt": attempt if type(attempt) is int and attempt >= 0 else None,
+                "correlation_id": valid_correlation_id(correlation_id) or current_correlation_id(),
+                "source_component": CALENDAR_SYNC_LOCK_SOURCE_COMPONENT,
+            },
+        )
+    except Exception:
+        # Logging must never replace or suppress the native failure.
+        return
+
+
 @contextmanager
-def _calendar_lock(account_id: str):
+def _calendar_lock(
+    account_id: str,
+    *,
+    calendar_job_id: str | None = None,
+    attempt: int | None = None,
+    correlation_id: str | None = None,
+):
     directory = get_settings_lock_dir()
-    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        _log_calendar_native_error(
+            exc,
+            operation="CREATE_LOCK_DIRECTORY",
+            directory=directory,
+            path_role="LOCK_DIRECTORY",
+            calendar_job_id=calendar_job_id,
+            attempt=attempt,
+            correlation_id=correlation_id,
+        )
+        raise
     lock_path = Path(directory) / f"calendar-{account_id}.lock"
-    with lock_path.open("w") as handle:
+    try:
+        lock_handle = lock_path.open("w")
+    except OSError as exc:
+        _log_calendar_native_error(
+            exc,
+            operation="OPEN_LOCK_FILE",
+            directory=directory,
+            path_role="LOCK_FILE",
+            calendar_job_id=calendar_job_id,
+            attempt=attempt,
+            correlation_id=correlation_id,
+        )
+        raise
+    with lock_handle as handle:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise CalendarAlreadyRefreshing("Le calendrier est déjà en cours d'actualisation") from exc
+        except OSError as exc:
+            _log_calendar_native_error(
+                exc,
+                operation="FLOCK_ACQUIRE",
+                directory=directory,
+                path_role="LOCK_FILE",
+                calendar_job_id=calendar_job_id,
+                attempt=attempt,
+                correlation_id=correlation_id,
+            )
+            if isinstance(exc, BlockingIOError):
+                raise CalendarAlreadyRefreshing("Le calendrier est déjà en cours d’actualisation") from exc
+            raise
         try:
             yield
         finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError as exc:
+                _log_calendar_native_error(
+                    exc,
+                    operation="FLOCK_RELEASE",
+                    directory=directory,
+                    path_role="LOCK_FILE",
+                    calendar_job_id=calendar_job_id,
+                    attempt=attempt,
+                    correlation_id=correlation_id,
+                )
+                raise
 
 
 def get_settings_lock_dir() -> Path:
@@ -627,9 +744,20 @@ def get_settings_lock_dir() -> Path:
     return Path(get_settings().sync_lock_dir)
 
 
-def refresh_subscription(account_id: str) -> bool:
+def refresh_subscription(
+    account_id: str,
+    *,
+    calendar_job_id: str | None = None,
+    attempt: int | None = None,
+    correlation_id: str | None = None,
+) -> bool:
     try:
-        with _calendar_lock(account_id), SessionLocal() as db:
+        with _calendar_lock(
+            account_id,
+            calendar_job_id=calendar_job_id,
+            attempt=attempt,
+            correlation_id=correlation_id,
+        ), SessionLocal() as db:
             subscription = db.get(CalendarSubscription, account_id)
             if subscription is None:
                 return False

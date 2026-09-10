@@ -12,6 +12,24 @@ Chaque requête HTTP reçoit un UUID `X-Correlation-ID`. Une valeur cliente n'es
 
 Les tâches automatiques et chaque cycle de scheduler reçoivent un nouvel UUID. Les anciennes lignes créées avant la migration `0022` peuvent garder une corrélation nulle.
 
+### Échecs natifs du verrou calendrier
+
+La frontière de synchronisation calendrier émet un événement JSON stable
+`CALENDAR_SYNC_LOCK_NATIVE_ERROR` au point exact de l'opération native qui
+échoue. `operation` vaut l'une des valeurs `CREATE_LOCK_DIRECTORY`,
+`OPEN_LOCK_FILE`, `FLOCK_ACQUIRE` ou `FLOCK_RELEASE`. L'événement conserve
+`native_errno` comme entier lorsqu'il est fourni par `OSError` et renseigne
+`errno_name` uniquement lorsqu'une correspondance standard existe ; les deux
+valeurs sont `null` lorsqu'elles ne sont pas disponibles.
+
+Les champs `path_role` et `safe_path` reprennent uniquement le rôle stable
+`LOCK_DIRECTORY` ou `LOCK_FILE` : le nom de fichier dérivé du compte n'est pas
+émis. `lock_root` conserve séparément l'autorité du répertoire configuré.
+`calendar_job_id`, `attempt`, `correlation_id` et `source_component` permettent
+de relier l'événement à l'échec du job durable. Aucun contenu d'événement
+calendrier, secret, environnement ou objet d'exception n'est sérialisé.
+L'exception native et les règles de retry restent inchangées.
+
 ## Métriques privées
 
 `GET /api/v1/admin/operations/metrics` est protégé par le réseau administratif privé, la session admin, le mot de passe changé et la passkey MFA. Il expose uniquement des agrégats :

@@ -32,6 +32,14 @@ _SAFE_LOG_FIELDS = {
     "error_code",
     "error_type",
     "attempt",
+    "operation",
+    "native_errno",
+    "errno_name",
+    "path_role",
+    "safe_path",
+    "lock_root",
+    "calendar_job_id",
+    "source_component",
 }
 
 
@@ -83,8 +91,8 @@ class JsonLogFormatter(logging.Formatter):
         if correlation_id:
             payload["correlation_id"] = correlation_id
         for field in _SAFE_LOG_FIELDS:
-            value = getattr(record, field, None)
-            if value is not None:
+            if field in record.__dict__:
+                value = getattr(record, field)
                 payload[field] = redact_log_text(value) if isinstance(value, str) else value
         return json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
 
