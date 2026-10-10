@@ -83,6 +83,29 @@ class SyncRequestNotFinalized(RuntimeError):
     pass
 
 
+class JobClaimLost(RuntimeError):
+    """The claim was released or replaced; it cannot authorize further writes."""
+
+
+def lock_job_claim(db: Session, claim: JobClaim) -> DurableJob:
+    """Lock the existing claim through the caller's transaction (job first).
+
+    Attempts is the persisted generation: even a reused worker ID cannot revive
+    an earlier claim. Expiry alone is not revocation; recovery changes ownership.
+    """
+    job = db.scalar(
+        select(DurableJob).where(DurableJob.id == claim.id)
+        .with_for_update().execution_options(populate_existing=True)
+    )
+    if (
+        job is None or job.status != "running" or job.worker_id != claim.worker_id
+        or job.attempts != claim.attempts or job.kind != claim.kind
+        or job.account_id != claim.account_id or job.payload != claim.payload
+    ):
+        raise JobClaimLost("Durable job ownership changed")
+    return job
+
+
 def _worker_id(kind: str) -> str:
     return f"{kind}:{os.getpid()}:{secrets.token_hex(8)}"
 
@@ -301,13 +324,17 @@ def _dead_letter_sync_request(db: Session, job: DurableJob, now: datetime) -> No
     request_id = job.payload.get("request_id")
     if not isinstance(request_id, str):
         return
-    request = db.get(SyncRequest, request_id)
-    if request is None or request.status not in {"queued", "running"}:
+    # The caller already holds the job lock: job -> account -> request.
+    account = db.get(Account, job.account_id, with_for_update=True)
+    request = db.get(SyncRequest, request_id, with_for_update=True)
+    if (
+        request is None or request.account_id != job.account_id
+        or request.status not in {"queued", "running"}
+    ):
         return
     request.status = "failed"
     request.completed_at = now
     request.error_code = "SYNC_JOB_DEAD_LETTER"
-    account = db.get(Account, request.account_id)
     if account is not None:
         if account.sync_active_request_id == request.id:
             account.sync_active_request_id = None
@@ -403,8 +430,9 @@ def finish_job(
 ) -> bool:
     current = ensure_utc(now or utcnow())
     with SessionLocal() as db:
-        job = db.scalar(select(DurableJob).where(DurableJob.id == claim.id).with_for_update())
-        if job is None or job.status != "running" or job.worker_id != claim.worker_id:
+        try:
+            job = lock_job_claim(db, claim)
+        except JobClaimLost:
             return False
         job.worker_id = None
         job.lease_expires_at = None
@@ -541,8 +569,10 @@ def _renew_sync_request(claim: JobClaim) -> SyncExecution | None:
         raise ValueError("Durable sync job has no request identifier")
     current = utcnow()
     with SessionLocal() as db:
+        lock_job_claim(db, claim)
+        account = db.get(Account, claim.account_id, with_for_update=True)
         request = db.scalar(select(SyncRequest).where(SyncRequest.id == request_id).with_for_update())
-        if request is None:
+        if request is None or request.account_id != claim.account_id:
             return None
         if request.status not in {"queued", "running"}:
             return SyncExecution(
@@ -553,7 +583,6 @@ def _renew_sync_request(claim: JobClaim) -> SyncExecution | None:
                 bypass_reason=request.bypass_reason,
                 force_probe=request.force_probe,
             )
-        account = db.scalar(select(Account).where(Account.id == request.account_id).with_for_update())
         if account is None or account.is_disabled:
             request.status = "failed"
             request.completed_at = current
@@ -606,7 +635,10 @@ def _process_sync_job(claim: JobClaim, sync_runtime: SyncRuntimeContext) -> None
             bypass_reason=target.bypass_reason,
             force_probe=target.force_probe,
             sync_runtime=sync_runtime,
+            claim=claim,
         )
+    except JobClaimLost:
+        raise
     except Exception:
         if _sync_request_is_terminal(target.request_id):
             return

@@ -37,7 +37,7 @@ from app.services.imt import (
     PassEntry,
     PassProfile,
 )
-from app.services.jobs import enqueue_telegram_notification
+from app.services.jobs import JobClaimLost, enqueue_telegram_notification, lock_job_claim
 from app.services.leaderboard import (
     apply_detected_academic_profile,
     apply_detected_campus,
@@ -67,6 +67,7 @@ from app.services.sync_schedule import (
 from app.sync_modes import stored_sync_mode_is_supported
 
 if TYPE_CHECKING:
+    from app.services.jobs import JobClaim
     from app.services.sync_worker_credentials import SyncRuntimeContext
 
 logger = logging.getLogger(__name__)
@@ -469,12 +470,34 @@ def _sync_error(exc: Exception) -> tuple[str, str]:
     return "SYNC_INTERNAL_ERROR", "La synchronisation n'a pas pu aboutir."
 
 
-def _record_sync_failure(account_id: str, request_id: str, exc: Exception) -> None:
+def _lock_sync_rows(
+    db: Session, account_id: str, request_id: str, claim: JobClaim | None,
+) -> tuple[Account | None, SyncRequest | None]:
+    # Match renewal/recovery order; reload cached objects after the external wait.
+    if claim is not None:
+        if (
+            claim.kind != "sync" or claim.account_id != account_id
+            or claim.payload.get("request_id") != request_id
+        ):
+            raise JobClaimLost("Sync claim target mismatch")
+        lock_job_claim(db, claim)
+    account = db.get(Account, account_id, with_for_update=True, populate_existing=True)
+    request = db.get(SyncRequest, request_id, with_for_update=True, populate_existing=True)
+    if request is not None and request.account_id != account_id:
+        raise JobClaimLost("Sync request account mismatch")
+    return account, request
+
+
+def _record_sync_failure(
+    account_id: str, request_id: str, exc: Exception, *, claim: JobClaim | None = None,
+) -> None:
     error_code, public_message = _sync_error(exc)
     now = utcnow()
     with SessionLocal() as db:
-        account = db.get(Account, account_id)
-        request = db.get(SyncRequest, request_id)
+        try:
+            account, request = _lock_sync_rows(db, account_id, request_id, claim)
+        except JobClaimLost:
+            return
         if account is None or request is None or request.status not in ACTIVE_SYNC_STATUSES:
             return
         account.last_sync_at = now
@@ -508,10 +531,14 @@ def _record_sync_deferred(
     account_id: str,
     request_id: str,
     exc: PassAccessRejected,
+    *,
+    claim: JobClaim | None = None,
 ) -> None:
     with SessionLocal() as db:
-        account = db.get(Account, account_id)
-        request = db.get(SyncRequest, request_id)
+        try:
+            account, request = _lock_sync_rows(db, account_id, request_id, claim)
+        except JobClaimLost:
+            return
         if account is None or request is None or request.status not in ACTIVE_SYNC_STATUSES:
             return
         account.last_sync_status = "success" if account.last_sync_at else "never"
@@ -578,11 +605,11 @@ def execute_sync_request(
     bypass_reason: str | None = None,
     force_probe: bool = False,
     sync_runtime: SyncRuntimeContext,
+    claim: JobClaim | None = None,
 ) -> dict:
     try:
         with account_sync_lock(account_id), SessionLocal() as db:
-            account = db.get(Account, account_id)
-            request = db.get(SyncRequest, request_id)
+            account, request = _lock_sync_rows(db, account_id, request_id, claim)
             if account is None or request is None:
                 raise LookupError("Demande de synchronisation introuvable")
             if request.status not in ACTIVE_SYNC_STATUSES:
@@ -622,6 +649,7 @@ def execute_sync_request(
             db.refresh(account)
             db.refresh(request)
             if request.actor == "automatic" and not auto_sync_is_due(account, utcnow()):
+                account, request = _lock_sync_rows(db, account_id, request_id, claim)
                 _skip_automatic_request(
                     db,
                     account,
@@ -633,6 +661,15 @@ def execute_sync_request(
                     "Actualisation automatique non autorisée ou non échue"
                 )
 
+            def lock_domain_authority() -> None:
+                current_account, current_request = _lock_sync_rows(db, account_id, request_id, claim)
+                if (
+                    current_account is None or current_request is None
+                    or current_request.status not in ACTIVE_SYNC_STATUSES
+                    or current_account.sync_active_request_id != request_id
+                ):
+                    raise JobClaimLost("Sync domain authority changed")
+
             gateway = perform_sync_operation(
                 db=db,
                 account=account,
@@ -642,7 +679,10 @@ def execute_sync_request(
                 force_probe=force_probe,
                 sync_runtime=sync_runtime,
                 sync_request_id=request.id,
+                lock_domain_authority=lock_domain_authority,
             )
+            if account.is_disabled:
+                raise PermissionError("Compte désactivé")
             result = apply_pass_entries(db, account, gateway.entries, actor=request.actor)
             apply_pass_profile(account, gateway.profile)
             competency_result = apply_competency_ues(
@@ -699,13 +739,13 @@ def execute_sync_request(
             )
             db.commit()
             return response
-    except AutomaticSyncNotAllowed:
+    except (AutomaticSyncNotAllowed, JobClaimLost):
         raise
     except PassAccessRejected as exc:
-        _record_sync_deferred(account_id, request_id, exc)
+        _record_sync_deferred(account_id, request_id, exc, claim=claim)
         raise
     except Exception as exc:
-        _record_sync_failure(account_id, request_id, exc)
+        _record_sync_failure(account_id, request_id, exc, claim=claim)
         raise
 
 

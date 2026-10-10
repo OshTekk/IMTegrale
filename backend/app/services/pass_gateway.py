@@ -7,6 +7,7 @@ import math
 import statistics
 import threading
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
@@ -763,6 +764,7 @@ def perform_sync_operation(
     force_probe: bool = False,
     sync_runtime: SyncRuntimeContext,
     sync_request_id: str | None = None,
+    lock_domain_authority: Callable[[], None] | None = None,
 ) -> GatewayResult:
     now = utcnow()
     settings = get_settings()
@@ -917,6 +919,10 @@ def perform_sync_operation(
             getattr(client, "last_competency_succeeded", False)
             and _has_service_cookie(client, "hub.imt-atlantique.fr")
         )
+        # All external fetching is over. Acquire the job/account/request fence
+        # before autonomous account locks or session/domain writes; never over I/O.
+        if lock_domain_authority is not None:
+            lock_domain_authority()
         if autonomous_snapshot is not None:
             if sync_request_id is None:
                 raise AutonomousSyncStateChanged
