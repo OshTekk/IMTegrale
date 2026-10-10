@@ -55,7 +55,8 @@ Une exception étroite protège le droit à l'effacement : `DELETE /api/v1/learn
 
 ## Lancer le projet en local
 
-Prérequis : Python 3.11+, Node.js 22+ et `pnpm`.
+Prérequis : Python 3.11+ et le [toolchain frontend fixé](frontend/README.md)
+(Node.js 24.18.1, pnpm 12.3.4).
 
 ```bash
 python3 -m venv .venv

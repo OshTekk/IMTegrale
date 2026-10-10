@@ -3,6 +3,11 @@
   "private": true,
   "version": "4.9.0",
   "type": "module",
+  "packageManager": "pnpm@12.3.4",
+  "engines": {
+    "node": "^22.18.0 || ^24.18.1",
+    "pnpm": "12.3.4"
+  },
   "scripts": {
     "dev": "vite",
     "generate:api": "openapi-ts",
