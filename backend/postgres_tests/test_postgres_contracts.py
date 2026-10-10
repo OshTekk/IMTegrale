@@ -9,8 +9,14 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from app.database import SessionLocal, engine
-from app.models import Account, DurableJob, SyncRequest
-from app.services.jobs import claim_job, finish_job
+from app.models import Account, DurableJob, Note, NotificationOutbox, SyncRequest
+from app.services.jobs import (
+    JOB_LEASES,
+    claim_job,
+    enqueue_job,
+    enqueue_telegram_notification,
+    finish_job,
+)
 from app.services.sync_control import SYNC_LEASE_SECONDS, SyncInProgress, reserve_sync_request
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -192,3 +198,133 @@ def test_skip_locked_job_claims_are_distinct_under_concurrency() -> None:
     assert len({item.id for item in claimed}) == 2
     assert {item.account_id for item in claimed} == {first_id, second_id}
     assert all(finish_job(item, success=True) for item in claimed)
+
+
+@pytest.mark.parametrize("round_number", range(10))
+def test_two_claimants_have_only_one_owner_for_one_job(round_number: int) -> None:
+    now = datetime(2099, 4, 1, tzinfo=UTC)
+    with SessionLocal() as session:
+        job = enqueue_job(
+            session,
+            kind="calendar",
+            idempotency_key=f"single-job-{round_number}",
+            account_id=None,
+            payload={},
+            available_at=now,
+        )
+        job_id = job.id
+        session.commit()
+    barrier = Barrier(2)
+
+    def claim():
+        barrier.wait(timeout=5)
+        return claim_job("calendar", now=now)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(lambda _: claim(), range(2)))
+    owners = [claim for claim in claims if claim is not None]
+    assert len(owners) == 1
+    with SessionLocal() as session:
+        job = session.get(DurableJob, job_id)
+        assert job is not None
+        assert (job.status, job.worker_id, job.attempts) == ("running", owners[0].worker_id, 1)
+
+
+def test_claim_skips_a_row_held_by_another_transaction() -> None:
+    now = datetime(2099, 4, 1, tzinfo=UTC)
+    with SessionLocal() as session:
+        job = enqueue_job(
+            session,
+            kind="calendar",
+            idempotency_key="held-job",
+            account_id=None,
+            payload={},
+            available_at=now,
+        )
+        job_id = job.id
+        session.commit()
+    with SessionLocal() as owner:
+        owner.scalar(select(DurableJob).where(DurableJob.id == job_id).with_for_update())
+        # The row lock is held across the entire second connection's claim.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            assert pool.submit(claim_job, "calendar", now=now).result(timeout=5) is None
+        owner.rollback()
+    assert claim_job("calendar", now=now) is not None
+
+
+def test_expired_owner_cannot_acknowledge_after_recovery_or_reclaim() -> None:
+    now = datetime(2099, 5, 1, tzinfo=UTC)
+    with SessionLocal() as session:
+        enqueue_job(
+            session,
+            kind="calendar",
+            idempotency_key="stale-owner",
+            account_id=None,
+            payload={},
+            available_at=now,
+        )
+        session.commit()
+    old = claim_job("calendar", now=now)
+    assert old is not None
+    expired = now + JOB_LEASES["calendar"] + timedelta(seconds=1)
+    # Recovery releases ownership and sets a five-second retry delay.
+    assert claim_job("calendar", now=expired) is None
+    assert finish_job(old, success=True, now=expired) is False
+    replacement = claim_job("calendar", now=expired + timedelta(seconds=5))
+    assert replacement is not None and replacement.id == old.id
+    assert replacement.worker_id != old.worker_id
+    assert replacement.attempts == 2
+    assert finish_job(old, success=True, now=expired + timedelta(seconds=6)) is False
+    with SessionLocal() as session:
+        job = session.get(DurableJob, old.id)
+        assert job is not None
+        assert (job.status, job.worker_id, job.attempts) == ("running", replacement.worker_id, 2)
+    assert finish_job(replacement, success=True, now=expired + timedelta(seconds=7)) is True
+
+
+@pytest.mark.parametrize("commit", [False, True])
+def test_domain_note_and_outbox_share_the_transaction(commit: bool) -> None:
+    account_id = _create_account("atomic-note-fixture")
+    with SessionLocal() as session:
+        account = session.get(Account, account_id)
+        assert account is not None
+        # Synthetic nonempty ciphertext placeholders; no delivery/decryption occurs.
+        account.telegram_enabled = True
+        account.encrypted_telegram_token = "synthetic-token"
+        account.encrypted_telegram_chat_id = "synthetic-chat"
+        session.commit()
+    with SessionLocal() as writer:
+        account = writer.get(Account, account_id)
+        assert account is not None
+        note = Note(
+            account_id=account_id,
+            source="pass",
+            source_key="atomic-note",
+            ue_code="SIT000",
+            raw_label="Synthetic note",
+            raw_score=14,
+        )
+        writer.add(note)
+        message = enqueue_telegram_notification(
+            writer,
+            account=account,
+            notes=[note],
+            sync_request_id="atomic-import",
+        )
+        assert message is not None
+        note_id, message_id = note.id, message.id
+        with SessionLocal() as reader:
+            assert reader.get(Note, note_id) is None
+            assert reader.get(NotificationOutbox, message_id) is None
+        if commit:
+            writer.commit()
+        else:
+            # Simulate a handler exception after both writes have reached PostgreSQL.
+            with pytest.raises(RuntimeError, match="after-enqueue"):
+                try:
+                    raise RuntimeError("after-enqueue")
+                finally:
+                    writer.rollback()
+    with SessionLocal() as reader:
+        assert (reader.get(Note, note_id) is not None) is commit
+        assert (reader.get(NotificationOutbox, message_id) is not None) is commit
