@@ -48,11 +48,33 @@ export function apiErrorDetails(payload: Record<string, unknown>, status: number
   };
 }
 
+// Protocol adapters choose when a 401 represents session expiry (login failures do not).
+export function apiResponseError(
+  payload: unknown,
+  status: number,
+  unauthorizedEvent: "botnote:unauthorized" | "botnote:admin-unauthorized" | null,
+): ApiError {
+  const detail = apiErrorDetails(isRecord(payload) ? payload : {}, status);
+  if (typeof window !== "undefined") {
+    if (status === 401 && unauthorizedEvent) {
+      window.dispatchEvent(new CustomEvent(unauthorizedEvent));
+    }
+    if (detail.code === "STUDENT_REVERIFICATION_REQUIRED") {
+      window.dispatchEvent(new CustomEvent("botnote:learning-reverify"));
+    }
+  }
+  return new ApiError(payload instanceof Error && payload.message ? payload.message : detail.message, status, {
+    code: detail.code,
+    retryAfterSeconds: detail.retryAfterSeconds,
+    availableAt: detail.availableAt,
+  });
+}
+
 export function readCsrfCookie(cookieHeader = document.cookie): string | null {
   return readNamedCookie(["__Host-botnote_csrf", "botnote_csrf"], cookieHeader);
 }
 
-function readNamedCookie(names: string[], cookieHeader = document.cookie): string | null {
+export function readNamedCookie(names: readonly string[], cookieHeader = document.cookie): string | null {
   const cookies = new Map(
     cookieHeader.split(";").map((part) => {
       const item = part.trim();
@@ -80,18 +102,7 @@ function downloadFilename(header: string | null): string {
 async function readFileResponse(response: Response): Promise<{ blob: Blob; filename: string }> {
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    const detail = apiErrorDetails(payload, response.status);
-    if (response.status === 401) {
-      window.dispatchEvent(new CustomEvent("botnote:unauthorized"));
-    }
-    if (detail.code === "STUDENT_REVERIFICATION_REQUIRED" && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("botnote:learning-reverify"));
-    }
-    throw new ApiError(detail.message, response.status, {
-      code: detail.code,
-      retryAfterSeconds: detail.retryAfterSeconds,
-      availableAt: detail.availableAt,
-    });
+    throw apiResponseError(payload, response.status, "botnote:unauthorized");
   }
   return {
     blob: await response.blob(),

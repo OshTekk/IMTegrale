@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { learningLearningCatalog } from "../generated/api/sdk.gen";
 import { ApiError, apiErrorDetails, downloadFile, fetchLearningAsset, readCsrfCookie } from "./api";
@@ -5,6 +6,7 @@ import { apiData, throwOnApiError } from "./generatedApi";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("readCsrfCookie", () => {
@@ -139,5 +141,47 @@ describe("fetchLearningAsset", () => {
     const error = await fetchLearningAsset("asset.one").catch((value: unknown) => value);
 
     expect(error).toMatchObject({ status: 403, code: "STUDENT_REVERIFICATION_REQUIRED" });
+  });
+});
+
+describe("binary adapter shared error policy", () => {
+  it("retains download session-expiry events and structured retry metadata", async () => {
+    const dispatch = vi.spyOn(window, "dispatchEvent");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            detail: {
+              message: "Session absente",
+              code: "AUTH_REQUIRED",
+              retry_after_seconds: 5,
+              available_at: "2026-10-10T10:00:00Z",
+            },
+          }),
+          { status: 401, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+    await expect(downloadFile("/api/v1/academic-reports/personal.pdf")).rejects.toMatchObject({
+      status: 401,
+      code: "AUTH_REQUIRED",
+      retryAfterSeconds: 5,
+      availableAt: "2026-10-10T10:00:00Z",
+    });
+    expect(dispatch.mock.calls.map(([event]) => event.type)).toEqual(["botnote:unauthorized"]);
+  });
+
+  it("keeps binary accept headers, credentials and cancellation independent of JSON", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn().mockResolvedValue(new Response("%PDF"));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchLearningAsset("asset", "application/pdf", controller.signal);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/learning/assets/asset", {
+      method: "GET",
+      headers: { Accept: "application/pdf" },
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
   });
 });
