@@ -51,6 +51,67 @@ une copie locale portant seulement le même SHA Git. Un manifest absent implique
 un échec fermé avant la bascule. Conserver la release active comme cible de
 rollback jusqu'à la fin des vérifications.
 
+### U4 — préparation seule, sans activation
+
+Réutiliser la construction et l'audit existants (`pip wheel --no-deps`, build
+frontend depuis le lock, `generate_sbom.py`, `audit_release.py`), puis vérifier
+le bundle exact. Aucun nouveau constructeur, ordonnanceur ou service n'est ajouté.
+La CLI d'audit produit toujours V3 ; ne pas inventer un runtime V4 pour franchir
+une étape. Les contrôles et budgets du build restent des prérequis distincts ;
+le rapport ci-dessous ne les exécute pas et ne recherche aucune nouvelle version.
+La divergence pnpm identifiée en U3 reste à résoudre avant automatisation du build.
+
+Pour un candidat déjà disponible localement, une commande en lecture seule donne
+un résultat JSON borné, sans installation ni accès à une base :
+
+```bash
+python scripts/verify_release_artifact.py <bundle-local> --qualification-report
+```
+
+Avec un V4 disposant déjà de preuves, ajouter `--runtime-root <preuves-runtime>`
+et `--schema-revision <revision-observee>`. Cette dernière est une observation
+fournie par l'appelant, pas une interrogation PostgreSQL effectuée par la commande.
+Une révision installée inconnue ne doit jamais être remplacée par la tête locale.
+
+| Classification | Signification |
+| --- | --- |
+| `INTEGRITY_INVALID` | Échec du vérificateur d'artefact existant, y compris métadonnées malformées |
+| `INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN` | Intégrité acceptée, mais V3, runtime absent ou schéma inconnu |
+| `COMPATIBILITY_REJECTED` | Intégrité acceptée, mais échec runtime/schéma, y compris migration requise |
+| `OFFLINE_COMPATIBILITY_VERIFIED` | Contrôles V4 hors ligne acceptés uniquement |
+
+`reason` indique le premier refus rencontré. Le code de sortie vaut 1 sauf pour
+`OFFLINE_COMPATIBILITY_VERIFIED` (0). **Même un code 0 n'autorise pas une activation.**
+Tous les rapports portent explicitement `automatic_activation_authorized=false`,
+`linux_lifecycle_certified=false` et `artifact_provenance_verified=false`.
+Un digest n'authentifie pas l'éditeur. Les fixtures V4 synthétiques prouvent le
+comportement du vérificateur, pas un runtime Linux. Une migration requise ne donne
+aucune permission d'exécuter Alembic. Le contrôle de rollback existant reste
+`--check-compatibility --previous-release ...` ; son succès hors ligne ne prouve
+pas une restauration opérationnelle. L2 reste **NOT CERTIFIED**.
+
+Politique pour une automatisation ultérieure, sans changement de dépendances ici :
+
+| Classe | Préparation automatisable avec les outils établis | Application automatique |
+| --- | --- | --- |
+| Application/frontend | Construire, auditer et vérifier un commit sélectionné et ses locks ; conserver les preuves et le rapport | Bloquée actuellement ; exige provenance, runtime réel, schéma observé, santé et récupération Linux qualifiés |
+| Python/npm | Un outil de propositions de dépendances met à jour les locks dans une branche et lance les contrôles existants | Uniquement après qualification du nouveau tuple ; jamais de mise à jour en place du runtime actif |
+| Debian/Tailscale | Mécanismes natifs de paquets : découverte, téléchargement et contrôle des sources signées, versions exactes et simulation | Bloquée sans qualification Linux ; Tailscale, connectivité et redémarrages exigent une voie de récupération indépendante |
+| PostgreSQL/Alembic | Paquets moteur vérifiés, revue des migrations et tests sur données synthétiques/restauration isolée | Migrations non autorisées automatiquement ; changement majeur moteur/destructif soumis à approbation et restauration éprouvée |
+
+Un timer systemd pourra plus tard invoquer ces commandes bornées sur Linux ; il
+ne constitue pas une autorisation. Ne pas créer quatre agents de mise à jour.
+Un retour applicatif compatible ne restaure ni base ni effets externes ; les
+migrations destructives, mises à niveau OS/moteur et changements Tailscale ne
+disposent d'aucune promesse de retour arrière automatique.
+
+Validation U4 sur Python 3.12.15/macOS : 95 tests ciblés et 1269 tests applicatifs
+acceptés, avec 51 avertissements SQLite déjà présents. Ruff, lint sécurité,
+compilation Python, cohérence des dépendances et contrôles de diff acceptés.
+Les tests réutilisent les fixtures synthétiques existantes et vérifient la lecture
+seule ainsi que les trois autorisations/preuves toujours à `false` ; aucun runtime
+Linux réel, éditeur de confiance ou déploiement n'est qualifié.
+
 La révision `0017` supprime physiquement les anciennes colonnes de mot de passe IMT. Si l'opérateur choisit l'exception facultative pour son unique compte propriétaire, il doit créer **avant** la migration `/etc/botnote/owner-imt-password`, sans passer le secret dans l'historique du shell, puis l'installer en `botnote:botnote 0400`. Conserver uniquement `BOTNOTE_OWNER_IMT_PASSWORD_FILE` dans le profil privé du sync worker et fournir le login par le credential systemd root-only `owner-imt-username`. Aucun autre service et aucun autre compte ne doivent recevoir cet identifiant ou ce secret local.
 
 ## Installation LXC

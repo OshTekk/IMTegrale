@@ -603,11 +603,48 @@ def verify_compatibility(
 ) -> VerificationResult:
     """Offline compatibility only; does not authenticate provenance or authorize deployment."""
     result = verify(root)
+    _check_compatibility(result, runtime_root=runtime_root, schema_revision=schema_revision)
+    return result
+
+
+def _check_compatibility(
+    result: VerificationResult, *, runtime_root: Path | None, schema_revision: str | None,
+) -> None:
     contract = _verify_runtime(result, runtime_root)
     status = schema_status(contract, schema_revision)
     if status != "compatible":
         _fail(f"SCHEMA_{status.upper()}")
-    return result
+
+
+def qualification_report(
+    root: Path, *, runtime_root: Path | None, schema_revision: str | None,
+) -> dict[str, object]:
+    """Read-only preparation result, never permission to activate a release."""
+    classification = "INTEGRITY_INVALID"
+    try:
+        result = verify(root)
+    except ReleaseArtifactError as exc:
+        reason = exc.code
+    else:
+        try:
+            _check_compatibility(result, runtime_root=runtime_root, schema_revision=schema_revision)
+        except ReleaseArtifactError as exc:
+            reason = exc.code
+            classification = (
+                "INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN"
+                if reason in {"COMPATIBILITY_REQUIRED", "RUNTIME_EVIDENCE_REQUIRED", "SCHEMA_UNKNOWN"}
+                else "COMPATIBILITY_REJECTED"
+            )
+        else:
+            classification = "OFFLINE_COMPATIBILITY_VERIFIED"
+            reason = "OFFLINE_CHECKS_PASSED"
+    return {
+        "classification": classification,
+        "reason": reason,
+        "automatic_activation_authorized": False,
+        "linux_lifecycle_certified": False,
+        "artifact_provenance_verified": False,
+    }
 
 
 def verify_rollback(
@@ -628,21 +665,33 @@ def verify_rollback(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify an extracted IMTégrale release artifact")
     parser.add_argument("artifact_root", type=Path)
-    parser.add_argument("--check-compatibility", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-compatibility", action="store_true")
+    mode.add_argument("--qualification-report", action="store_true")
     parser.add_argument("--runtime-root", type=Path)
     parser.add_argument("--schema-revision")
     parser.add_argument("--previous-release", type=Path)
     parser.add_argument("--previous-runtime-root", type=Path)
     args = parser.parse_args()
-    if not args.check_compatibility and any(
+    if not (args.check_compatibility or args.qualification_report) and any(
         item is not None for item in (
             args.runtime_root, args.schema_revision, args.previous_release, args.previous_runtime_root,
         )
     ):
-        parser.error("compatibility inputs require --check-compatibility")
+        parser.error("compatibility inputs require --check-compatibility or --qualification-report")
+    if args.qualification_report and any(
+        item is not None for item in (args.previous_release, args.previous_runtime_root)
+    ):
+        parser.error("rollback checking requires --check-compatibility")
     if args.previous_runtime_root is not None and args.previous_release is None:
         parser.error("--previous-runtime-root requires --previous-release")
     try:
+        if args.qualification_report:
+            report = qualification_report(
+                args.artifact_root, runtime_root=args.runtime_root, schema_revision=args.schema_revision,
+            )
+            print(json.dumps(report, sort_keys=True))
+            return 0 if report["classification"] == "OFFLINE_COMPATIBILITY_VERIFIED" else 1
         if args.previous_release is not None:
             result = verify_rollback(
                 args.artifact_root, args.previous_release, runtime_root=args.runtime_root,

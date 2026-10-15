@@ -744,3 +744,63 @@ def test_compatibility_still_checks_artifact_integrity(compatible_release, verif
     (root / "frontend/assets/app-fictive.js").write_bytes(b"tampered")
     with pytest.raises(verifier.ReleaseArtifactError, match="^ARTIFACT_SIZE_MISMATCH$"):
         verifier.verify_compatibility(root, runtime_root=runtime, schema_revision="0029")
+
+
+@pytest.mark.parametrize(
+    ("case", "classification", "reason"),
+    [
+        ("legacy", "INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN", "COMPATIBILITY_REQUIRED"),
+        ("tamper", "INTEGRITY_INVALID", "ARTIFACT_DIGEST_MISMATCH"),
+        ("incompatible", "COMPATIBILITY_REJECTED", "SCHEMA_INCOMPATIBLE"),
+        ("upgrade", "COMPATIBILITY_REJECTED", "SCHEMA_UPGRADE_REQUIRED"),
+        ("runtime_mismatch", "COMPATIBILITY_REJECTED", "ARTIFACT_DIGEST_MISMATCH"),
+        ("unknown", "INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN", "SCHEMA_UNKNOWN"),
+        ("missing_runtime", "INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN", "RUNTIME_EVIDENCE_REQUIRED"),
+        ("offline", "OFFLINE_COMPATIBILITY_VERIFIED", "OFFLINE_CHECKS_PASSED"),
+    ],
+)
+def test_preparation_report_is_read_only_and_never_authorizes_activation(
+    compatible_release, verifier, monkeypatch, capsys, case, classification, reason,  # noqa: ANN001
+) -> None:
+    root, runtime = compatible_release
+    revision = "0029"  # Existing synthetic contract, not current application qualification.
+    if case == "legacy":
+        manifest = _manifest(root)
+        manifest["schema_version"] = 3
+        del manifest["compatibility"]
+        _write_manifest(root, manifest)
+    elif case in {"tamper", "runtime_mismatch"}:
+        path = root / "frontend/assets/app-fictive.js" if case == "tamper" else runtime / "bin/python"
+        original = path.read_bytes()
+        path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+    elif case == "incompatible":
+        revision = "0030"
+    elif case == "upgrade":
+        revision = "0028"
+    elif case == "unknown":
+        revision = None
+    arguments = ["verify_release_artifact.py", str(root), "--qualification-report"]
+    if case != "missing_runtime":
+        arguments.extend(["--runtime-root", str(runtime)])
+    if revision is not None:
+        arguments.extend(["--schema-revision", revision])
+    before = {
+        path: (path.read_bytes(), path.stat().st_mode)
+        for directory in (root, runtime) for path in directory.rglob("*") if path.is_file()
+    }
+    monkeypatch.setattr(sys, "argv", arguments)
+    assert verifier.main() == (0 if case == "offline" else 1)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert json.loads(captured.out) == {
+        "classification": classification,
+        "reason": reason,
+        "automatic_activation_authorized": False,
+        "linux_lifecycle_certified": False,
+        "artifact_provenance_verified": False,
+    }
+    after = {
+        path: (path.read_bytes(), path.stat().st_mode)
+        for directory in (root, runtime) for path in directory.rglob("*") if path.is_file()
+    }
+    assert after == before
