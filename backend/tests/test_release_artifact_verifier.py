@@ -260,6 +260,21 @@ def test_digest_mismatch_is_refused(
     _denied(verifier, root, "ARTIFACT_DIGEST_MISMATCH")
 
 
+def test_same_size_artifact_tampering_is_refused(
+    tmp_path: Path,
+    auditor: ModuleType,
+    verifier: ModuleType,
+) -> None:
+    root = _artifact(tmp_path, auditor)
+    app = root / "frontend/assets/app-fictive.js"
+    original = app.read_bytes()
+    tampered = original.replace(b"true", b"null")
+    assert tampered != original and len(tampered) == len(original)
+    app.write_bytes(tampered)
+
+    _denied(verifier, root, "ARTIFACT_DIGEST_MISMATCH")
+
+
 def test_size_mismatch_is_refused(
     tmp_path: Path,
     auditor: ModuleType,

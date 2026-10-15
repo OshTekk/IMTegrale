@@ -63,3 +63,173 @@ not a capacity estimate; cache state and other host activity were not controlled
 Validation: PostgreSQL suite 90 passed, 2 opt-in benchmark skips; fresh repeat with
 benchmarks 92 passed. Existing application suite: 1216 passed (51 existing
 SQLite datetime-adapter deprecation warnings). No production queue code changed.
+
+## U1 — minimal release contract (2026-10-15)
+
+Status: offline design accepted; activation and automatic updates are not implemented.
+L2 Linux lifecycle remains **NOT CERTIFIED**; the deleted lab provides no current
+qualification environment. Production M1 health is not certified. Four services
+were previously observed with deleted executable objects; this remains unresolved.
+The locally committed stale-worker PostgreSQL fencing correction is preserved.
+All seven main student product sections and application behavior remain unchanged.
+
+### Reuse and evidence boundary
+
+| Property | Existing primitive and demonstrated scope | Missing guarantee |
+| --- | --- | --- |
+| ARTIFACT_INTEGRITY | `audit_release.py` emits manifest v3; `verify_release_artifact.py` checks exact inventory, sizes, SHA-256, wheel members, Vite references, safe file types/modes, secret/content boundaries | An attacker replacing both manifest and payload can pass; verification requires a protected, quiescent staging tree, then immutability enforced by ownership/permissions |
+| ARTIFACT_PROVENANCE | Manifest binds source SHA, OpenAPI, migration and operator/helper bytes; CI describes upload/download digest checking and repeat verification | No local authentication of builder, repository, workflow/run or manifest digest; a matching digest or well-formed source SHA is not trusted provenance. CI configuration is not evidence that a run executed |
+| RUNTIME_COMPATIBILITY | Exact Python pins in `deploy/requirements.lock`, frozen frontend lock, lock-derived SBOM; `smoke_release.py` imports wheel code and serves bundled frontend in-process | No binding to installed interpreter/dependency bytes, ABI, OS or native libraries; SBOM is a declared inventory, not installed-runtime attestation. Smoke uses host dependencies and does not prove Linux lifecycle |
+| SCHEMA_COMPATIBILITY | Production `readiness_checks` checks exact `0029` and fresh worker heartbeats; existing observability tests exercise refusal | Post-start readiness is not a pre-activation gate. Manifest v3 hashes `0030` but declares no accepted schema set or migration safety contract |
+| RELEASE_SELECTION_CONSISTENCY | Immutable release/venv instructions and common service paths | `current` and `runtime` are independently selected: two atomic replacements are not an atomic pair. Existing deployment tests check strings, not crash consistency |
+| ROLLBACK_ELIGIBILITY | Deployment instructions describe specific historical application/schema/key combinations and retain the previous release | No generic executable eligibility check; previous selection alone proves neither schema nor credential/job compatibility |
+
+Build output is already one wheel, `frontend/` (including `.vite/manifest.json`),
+`imtegrale.cdx.json`, OpenAPI, migration `0030`, and `release-manifest.json`.
+Reuse this format and verifier unchanged. Do not add an alternative digest scanner.
+The workflow pins pnpm 11.9.0 while `frontend/package.json` requires 12.3.4;
+toolchain alignment needs qualification before relying on a new build.
+
+### One selection, one coherent generation
+
+The target selects one root-owned, immutable directory
+`/opt/botnote/releases/<selection-id>` through one `current` link. It contains the
+verified bundle, its installed application wheel, and a private runtime reference
+to `/opt/botnote/venvs/<runtime-id>`. That reference is fixed before publication;
+there is no independently mutable global runtime selector. Runtime sharing is
+allowed only when the complete qualified identity matches. Never edit an active
+venv or rely on an interpreter symlink into an OS package path that can be replaced.
+Executable bytes and necessary libraries must remain available for every live or
+rollback-eligible generation; otherwise a package update invalidates qualification.
+
+Manifest v3 remains the artifact inventory. Its strict parser cannot accept extra
+fields, so the minimum future extension is one versioned extension of this same
+JSON representation, produced and checked by the existing audit/verifier pair.
+No parser or format change is implemented in U1. Bind these additional facts:
+
+- Release version (wheel metadata matched to the declared version), source SHA,
+  and existing backend/frontend/SBOM digests; an external authenticated record
+  binds the final manifest digest to the trusted repository, reviewed commit,
+  builder/workflow identity and successful qualification run.
+- Runtime identity: exact interpreter version, executable digest, platform/CPU/ABI,
+  native-library/base-package identities, Python lock digest and installed
+  distribution identities/hashes including the application wheel. Bind frontend
+  lock, Node/pnpm build versions and dependency integrity evidence too. Dependency
+  resolution must use authenticated sources and checked artifact hashes; current
+  Python version pins alone do not supply those hashes.
+- Explicit accepted Alembic revision set for this application/runtime, supported
+  PostgreSQL major, configuration/credential generation requirements and durable
+  job/payload compatibility. Qualification evidence is bound to this exact tuple.
+  Absence, mismatch, unrecognized contract version or stale qualification denies
+  automatic eligibility; numeric revision ordering is not compatibility evidence.
+
+For current source, Alembic head is `0030` but production readiness explicitly
+requires `0029` (`test_expected_database_revision_matches_the_single_alembic_head`).
+Bundling `0030` does not authorize applying it. Neither `0029` nor `0030` is an
+automatically qualified activation target until this discrepancy is reviewed and
+tested, including the TAF tables and downgrade data-loss behavior. Do not change
+readiness to conceal it or infer production schema from source.
+
+Target lifecycle: prepare candidate at its final immutable paths; verify integrity,
+authenticate provenance, qualify runtime and schema; acquire a host-local `flock`;
+recheck selected generation and actual database revision while migrations are
+excluded; drain/stop all affected application services and prevent timer/manual
+starts; publish one selection; start and verify all services; retain the previous
+qualified selection. Every launch must resolve `current` once and use the resulting
+absolute release/runtime paths for executable, frontend and working directory.
+Repeated path lookups through even one changing symlink can mix generations.
+Use generation-specific systemd unit configuration with absolute paths; restarting
+an old unit must still launch its old coherent tuple until deliberately replaced.
+This configuration/launch mechanism and start exclusion remain Linux design work.
+
+Publication uses a temporary link in the selector's directory and same-filesystem
+`rename`, after candidate files/directories have been flushed; flush the selector
+parent directory after replacement. Atomic name visibility is not durability or
+an atomic restart of multiple services. A failed flush leaves outcome uncertain:
+stop and inspect durable selection rather than reporting success. Restart/boot
+recovery must validate the selected immutable tuple and observed process identities,
+then converge all services to it, or remain stopped if evidence is incomplete.
+Do not infer process state from a success marker or replay external effects.
+No custom journal, RPC, daemon or distributed transaction controller is proposed.
+
+Rollback is another qualified selection, under the same lock and stop/start rules.
+Require the previous tuple to accept the **current** database revision, job formats,
+configuration and credentials; recheck integrity, retained runtime and provenance.
+Unknown compatibility, irreversible effects or missing runtime means no automatic
+rollback: stop and request intervention. **Application rollback is never database
+rollback.** Restoration from a tested backup is a separate recovery operation with
+data-loss and session/credential consequences.
+
+### Minimal offline executable evidence
+
+Reuse `backend/tests/test_release_artifact_verifier.py` and its synthetic fixture:
+A is `test_complete_artifact_is_verified`; B includes the existing digest/size
+refusals plus `test_same_size_artifact_tampering_is_refused`, which changes actual
+frontend bytes without rewriting the manifest. These prove offline acceptance
+and integrity rejection, not filesystem-enforced immutability or provenance.
+
+C (runtime mismatch), D (schema blocks automatic activation), and E (explicit
+rollback eligibility) have **no existing release-selection enforcement point**.
+Stop these executable subtasks here: a test-only predicate would invent a fake
+deployment implementation. Existing observability tests prove only post-start
+schema readiness refusal. Required future negative cases are: valid bundle with
+wrong installed runtime; valid tuple with DB outside its accepted set (including
+the unresolved `0029`/`0030` case); previous tuple with missing compatibility
+evidence or incompatible current DB/jobs/keys. No U1 result claims these pass.
+
+### Safe automatic update policy (design only)
+
+Automatic eligibility always requires authenticated discovery, exact pins and
+successful qualification of the resulting tuple. Patch numbering alone is
+insufficient. Missing evidence denies eligibility. No updater is installed here.
+
+| Class | Discovery, trust and pinning | Qualification and automatic eligibility | Health, recovery limits and human approval |
+| --- | --- | --- | --- |
+| APPLICATION_AND_FRONTEND | Reviewed repository releases/commits; authenticated build provenance bound to exact manifest digest | Existing backend/PostgreSQL tests, frontend tests/typecheck/build/budgets, generated API, audits, artifact roundtrip and wheel smoke; Linux lifecycle qualification of the exact tuple. Routine releases may qualify automatically within an already reviewed compatibility contract, without a source allowlist per patch | Readiness (DB, revision, each worker heartbeat), observed executable identities, selected frontend and bounded error/latency checks without external sync. Only compatible retained tuple may roll back. Human approval for contract changes, migrations, credentials, permissions or external-effect changes |
+| PYTHON_AND_NPM_DEPENDENCIES | Established dependency bot such as Renovate proposes lock changes from authenticated upstream registries; exact versions and artifact hashes; immutable runtime rebuilt, never upgraded in place | Dependency/security review and existing application/frontend tests plus wheel smoke/native import and Linux runtime qualification. Auto-eligible patch updates only inside reviewed version/ABI/behavior bounds with evidence tied to resulting locks; Python/toolchain changes need their own qualification | Same application health plus installed identity checks. Recover by selecting retained compatible runtime with its release. Human approval for major/minor compatibility-window changes, new install scripts/native capabilities, unresolved advisories or changed trust sources |
+| LINUX_PACKAGES_AND_TAILSCALE | Standard signed distribution repositories and official authenticated Tailscale package source, controlled channels; record exact package versions and origins. Standard package timers/unattended-upgrades only after qualification | Qualify package set on the intended Linux baseline, service restart/boot and executable retention; initially human-gated until L2 passes. Later routine security patches may qualify under reviewed package/origin bounds without a per-version source edit | Verify all process executable objects, readiness and management reachability through an existing independent recovery path. No blind connectivity-agent upgrade. Human approval for distro/kernel/reboot, Tailscale or network-affecting changes until recovery is proven. Package downgrade is not guaranteed; no promise to reverse OS/external effects |
+| POSTGRESQL_ENGINE_AND_SCHEMA | Signed distribution/vendor engine packages pinned to qualified major/minor; reviewed migrations from exact application source, separately from package discovery | Synthetic PostgreSQL migration/compatibility tests, backup restoration and application contract tests; minor engine updates only in a qualified maintenance policy after Linux evidence. Schema activation remains human-gated; no automatic `upgrade head` | Check engine, exact schema and all application readiness after restart; test restore separately. Human approval for engine major changes, every unqualified migration and destructive changes. No automatic destructive downgrade, no application rollback presented as DB rollback |
+
+Use systemd timers for bounded periodic discovery/qualification invocation and
+systemd services for process supervision, restart limits, identities, credentials
+and resource isolation. Timers are scheduling, not evidence of eligibility.
+No new permanent deployment service is necessary.
+
+### Responsibility reduction and retirement
+
+| Before (application-local evidence / intended controller role) | Target owner |
+| --- | --- |
+| Separate release and runtime selectors; bespoke coordinated recovery | One immutable selection; Linux locking/rename/durability primitives, systemd service state |
+| Bespoke process supervision and periodic orchestration | Existing systemd services/timers and standard package/dependency tooling |
+| Artifact checking and app-specific migration/health decisions | Reuse audit/verifier, explicit compatibility facts and existing readiness/smoke checks |
+
+Expected disposition: retire the separate deployment controller once equivalent
+recovery is demonstrated; its private implementation was not inspected and no
+claim is made about its current contents. First qualify the contract and Linux
+failure cases, then switch one deployment entry point to the single selection,
+disable competing activation writers, and retain the known recovery procedure.
+Remove superseded selectors/orchestration only after recovery succeeds. Preserve
+credential isolation, fencing and existing worker boundaries throughout.
+
+Linux-only acceptance still required before production replacement: actual target
+filesystem rename and file/directory fsync behavior; crash/power-loss injection at
+each publication boundary; full reboot recovery; disk-full/failed flush and absent
+runtime handling; concurrent activation/migration/start exclusion; stop timeouts
+and unexpected restart during selection; no mixed generation across all services;
+`/proc` executable/library identity with no deleted objects after package updates;
+readiness timeout with eligible and ineligible rollback, including schema/key/job
+changes; permissions and sync isolation. macOS tests certify none of these.
+Next smallest milestone: offline binding of runtime identity and explicit schema/
+rollback facts in the existing manifest/verifier, with synthetic negative tests;
+leave activation and the unresolved production state untouched.
+
+U1 local validation: Python 3.12.15 on macOS, checkout-local `.venv` installed
+from `.[dev]` after user authorization (development dependency ranges, not the
+production lock). Focused release/control/observability suite: 43 passed; full
+application suite: 1217 passed, 51 SQLite datetime-adapter deprecation warnings.
+Ruff `check backend scripts`, existing security lint `check --select S backend/app`,
+`pip check`, Python syntax and `git diff --check` passed. Direct execution of the
+existing synthetic fixture also accepted 10 files / 5 frontend files and refused
+same-size tampering with `ARTIFACT_DIGEST_MISMATCH`. No locks or dependency source
+files changed. This is not production-runtime qualification, a new PostgreSQL
+integration run or Linux lifecycle evidence.
