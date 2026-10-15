@@ -32,11 +32,7 @@ def test_expected_database_revision_matches_the_single_alembic_head() -> None:
     config = Config(repository_root / "alembic.ini")
     script = ScriptDirectory.from_config(config)
 
-    # The release contains the reviewed 0030 migration for provenance, but
-    # M2 TAF V2 is explicitly bound to the already deployed 0029 schema and
-    # must not make readiness depend on executing that migration.
-    assert EXPECTED_DATABASE_REVISION == "0029"
-    assert script.get_heads() == ["0030"]
+    assert script.get_heads() == [EXPECTED_DATABASE_REVISION]
 
 
 def test_http_response_has_a_valid_correlation_id(client) -> None:  # noqa: ANN001
@@ -156,6 +152,14 @@ def test_production_readiness_requires_current_migration_and_fresh_workers() -> 
             "workers": True,
             "sync_isolated": True,
         }
+
+        # 0029 lacks taf_preferences: healthy workers cannot make this app ready.
+        db.execute(text("UPDATE alembic_version SET version_num = '0029'"))
+        assert readiness_checks(db, settings)["migration"] is False
+        db.execute(
+            text("UPDATE alembic_version SET version_num = :revision"),
+            {"revision": EXPECTED_DATABASE_REVISION},
+        )
 
         rollout_settings = settings.model_copy(
             update={

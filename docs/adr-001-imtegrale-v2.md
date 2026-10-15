@@ -311,3 +311,74 @@ v4 acceptance, interpreter/dependency/lock mismatch, absent/incomplete/unsafe
 runtime evidence, all four schema states, compatible/incompatible rollback,
 previous-runtime verification, malformed/duplicate metadata and CLI refusal.
 No real Linux runtime or production database was used. L2 remains NOT CERTIFIED.
+
+## U3 — reconciliation with application source and real packaging
+
+Source decision: this application requires **0030**. It creates `taf_preferences`
+with account FK/cascade, account/code primary key, unique account/rank, bounded
+ranks/codes and timestamps. TAF wishes read/write/delete it; normal leaderboard
+assembly loads it for participants too. There is no missing-table fallback.
+0030 upgrade is additive to existing tables; its downgrade drops all preference
+data. 0029 instead reconciles the operational singleton sequence monotonically;
+its downgrade intentionally does not undo that state. Neither fact authorizes a
+migration or certifies backward compatibility of a particular old application.
+
+Readiness now requires 0030, matching the source graph's single head, instead of
+accepting 0029 and rejecting the schema required by TAF. Its existing test also
+checks rejection of 0029 with fresh workers. This supersedes the earlier U1/U2
+source-level uncertainty only: installed schema and production health remain
+unknown. No migration or business feature is changed. Local M1 source at
+`b56213b` already has the TAF table consumer and the old 0029 readiness requirement;
+it is not a demonstrated coherent rollback target. An additive table alone cannot
+prove old readiness, runtime, credentials or job compatibility. No production M1
+artifact identity or rollback eligibility has been established.
+
+Packaging decision: V4 exists in the auditor Python API only. The current build
+CLI and workflow still emit V3. `python3 -m venv` in the deployment instructions
+does not create a sealed interpreter distribution: interpreter links, `pyvenv.cfg`
+base paths, standard library and platform libraries remain outside the venv.
+The checkout-local macOS venv has interpreter symlinks too; this is illustrative,
+not Linux qualification. V4 correctly refuses them. `--copies` alone would not
+close standard-library/native-library dependencies. Do not weaken link checks.
+
+Real identity needs the exact Python/ABI/platform, interpreter and standard library,
+loader/libc and other resolved shared libraries, installed application and native
+wheels (notably psycopg-binary, cryptography/cffi, Pillow, pydantic-core, httptools,
+uvloop), plus the exact lock and selected distribution hashes. The precise library
+closure depends on the target Linux packages/wheels and was not determined here.
+The Python lock has version pins but no wheel hashes or interpreter identity;
+the SBOM inventories versions and does not prove installed bytes. The lock's
+Debian 12/Python 3.11 comment is not qualification of CI's Python 3.12 runtime.
+
+V4's flat regular-file evidence tree can prove byte equality, but cannot safely
+describe the documented linked venv plus external OS runtime. Keep existing
+distro-package/venv packaging. The minimum correct representation direction is
+to bind exact standard package payload identities for interpreter/base libraries
+and the venv's installed-wheel evidence in the **same V4 compatibility object**,
+with their relationship to executable paths verified. A bare symlink target or
+package version is insufficient. Concrete mapping depends on the intended Linux
+package layout; it is deliberately unimplemented, rather than inventing a second
+runtime packager or generating fake evidence. No V5 or new framework is proposed.
+
+One authority: the reviewed application build produces one final manifest. Future
+integration should derive its schema requirement from `EXPECTED_DATABASE_REVISION`
+(checked against the graph), its application version from `pyproject.toml`/wheel
+metadata, and runtime identities from the actual qualified package/install outputs.
+Do not hand-maintain a contradictory production schema list. The frozen operational
+reconciliation helper is not the release authority. Keep V3 build output until real
+runtime evidence exists; then use the existing auditor V4 API in that same build.
+The workflow's pnpm 11.9.0 also conflicts with `packageManager` 12.3.4: future build
+integration must consume that existing toolchain declaration. No workflow changed.
+
+Next main work should be a minimal safe-update workflow using established dependency
+tooling/package mechanisms and systemd scheduling, initially preparation and checks
+with activation gated by real runtime/provenance/Linux evidence. No more general
+release-metadata framework is needed. Automatic activation is not ready; L2 remains
+NOT CERTIFIED, including executable retention, crash/boot recovery and rollback.
+
+U3 validation on Python 3.12.15/macOS: 98 focused release/control/observability/TAF
+tests passed; full application suite 1261 passed with 51 SQLite datetime-adapter
+deprecation warnings. The user explicitly authorized existing synthetic migration
+tests on disposable SQLite; no installed or production database was accessed or
+migrated. Ruff, application security lint, Python compilation, dependency
+consistency and diff checks passed. No Linux runtime was qualified.
