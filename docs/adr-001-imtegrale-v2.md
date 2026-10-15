@@ -233,3 +233,81 @@ existing synthetic fixture also accepted 10 files / 5 frontend files and refused
 same-size tampering with `ARTIFACT_DIGEST_MISMATCH`. No locks or dependency source
 files changed. This is not production-runtime qualification, a new PostgreSQL
 integration run or Linux lifecycle evidence.
+
+## U2 — offline runtime, schema and rollback verification
+
+The existing manifest now has an **opt-in v4** with one `compatibility` object:
+
+```json
+{
+  "runtime": [
+    {"path": "bin/python", "sha256": "<64 lowercase hex digits>", "size": 123},
+    {"path": "requirements.lock", "sha256": "<64 lowercase hex digits>", "size": 456}
+  ],
+  "schemas": {
+    "compatible": ["0029"],
+    "upgrade_required": ["0028"],
+    "incompatible": ["0030"]
+  }
+}
+```
+
+This is an illustrative synthetic contract, **not a production compatibility
+declaration**. The runtime list must inventory every regular file in the supplied
+immutable runtime evidence tree, including interpreter, dependency lock, installed
+code/dependencies and any bundled native libraries. The two example records are
+only the required minimum names; they are not a complete real runtime. Existing
+`path`/SHA-256/size records express exact byte identity without another identity
+label or manifest. `bin/python` and the lock must be nonempty; Python must have
+owner execute permission. Existing traversal, inventory, digest, link, permission
+and size checks are reused; executable files are allowed only for runtime evidence.
+No runtime is executed, created, installed or resolved through `current`.
+
+The auditor's Python API accepts optional `compatibility=` metadata and validates
+it before writing v4. Existing auditor CLI/build consumers still emit v3. Old v3
+bundles retain integrity-only verification and are refused by the compatibility
+gate (`COMPATIBILITY_REQUIRED`); installed releases and systemd units are unchanged.
+No production contract is generated automatically from the local interpreter or
+the Alembic head. Source SHA, wheel, frontend, SBOM and migration identities retain
+their existing meaning. Authenticated publisher provenance is still missing.
+
+`verify_compatibility(root, runtime_root=..., schema_revision=...)` reuses full
+artifact verification, then checks exact runtime inventory and bytes, then schema.
+Revision sets are explicit, nonoverlapping and duplicate-free; only `compatible`
+passes. `upgrade_required`, `incompatible` and `unknown` have distinct refusal
+codes. Unlisted, missing or malformed observations are unknown; no lexical/numeric
+ordering or ancestry inference authorizes migration. Tests confirm the graph's
+`0028` → `0029` → `0030` identities separately from synthetic compatibility claims.
+The unresolved production-oriented `0029`/application-head `0030` question remains.
+
+`verify_rollback(candidate, previous, ...)` verifies both artifact/runtime pairs
+and requires the previous contract to accept the stated **current** schema. The
+candidate need not accept it: a failing candidate can motivate rollback. This
+checks application/runtime/schema compatibility only; a pass does not establish
+credential/job compatibility, trusted provenance or safety of external effects.
+It neither reverses database migrations, OS/Tailscale updates or external effects,
+nor executes rollback. Those U1 activation requirements remain separate gates.
+
+For offline CLI checks, use the existing verifier with `--check-compatibility
+--runtime-root <evidence-tree> --schema-revision <observed-revision>`. Add
+`--previous-release <bundle> --previous-runtime-root <previous-evidence-tree>` for
+rollback checking. Compatibility inputs without the explicit check mode are an
+argument error, never silently ignored. The caller supplies an observed schema;
+the verifier does not connect to a database or attest its freshness.
+
+Evidence trees must be quiescent and protected during checking. U2 proves equality
+to declared bytes, not that declarations describe a functional Linux runtime,
+correct dependency resolution, all external libraries, or a running process.
+Symlinked venvs are deliberately refused; real runtime packaging/closure and Linux
+ABI qualification remain work before activation. No filesystem publication,
+systemd execution, migration, updater, new policy source or controller is added.
+
+U2 validation on the existing Python 3.12.15 macOS development environment:
+87 focused release/control/observability tests passed; full application suite
+1261 passed with 51 SQLite datetime-adapter deprecation warnings. Ruff on
+`backend scripts`, existing application security lint, Python compilation,
+dependency consistency and diff checks passed. Tests cover v3 preservation,
+v4 acceptance, interpreter/dependency/lock mismatch, absent/incomplete/unsafe
+runtime evidence, all four schema states, compatible/incompatible rollback,
+previous-runtime verification, malformed/duplicate metadata and CLI refusal.
+No real Linux runtime or production database was used. L2 remains NOT CERTIFIED.

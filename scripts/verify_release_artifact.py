@@ -74,6 +74,13 @@ class VerificationResult:
     frontend: Path
     files: int
     frontend_files: int
+    manifest: ReleaseManifest
+
+
+@dataclass(frozen=True, slots=True)
+class Compatibility:
+    runtime: list[DigestRecord]
+    schemas: dict[str, list[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +97,7 @@ class ReleaseManifest:
     frontend_files: int
     wheel_members: int
     wheel_python_members: list[str]
+    compatibility: Compatibility | None
 
 
 def _fail(code: str) -> None:
@@ -127,7 +135,7 @@ def _safe_vite_reference(value: object) -> str:
     return parsed.as_posix()
 
 
-def _validate_mode(mode: int, *, directory: bool) -> None:
+def _validate_mode(mode: int, *, directory: bool, executable: bool = False) -> None:
     unsafe_bits = stat.S_ISUID | stat.S_ISGID | stat.S_ISVTX | stat.S_IWGRP | stat.S_IWOTH
     if mode & unsafe_bits:
         _fail("ARTIFACT_PERMISSIONS_INVALID")
@@ -135,7 +143,7 @@ def _validate_mode(mode: int, *, directory: bool) -> None:
         if mode & stat.S_IRUSR == 0 or mode & stat.S_IXUSR == 0:
             _fail("ARTIFACT_PERMISSIONS_INVALID")
         return
-    if mode & stat.S_IRUSR == 0 or mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
+    if mode & stat.S_IRUSR == 0 or (not executable and mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)):
         _fail("ARTIFACT_PERMISSIONS_INVALID")
 
 
@@ -148,7 +156,7 @@ def _contains_hidden_segment(relative: str) -> bool:
     return any(part.startswith(".") for part in PurePosixPath(relative).parts)
 
 
-def _inventory(root: Path) -> dict[str, Path]:
+def _inventory(root: Path, *, runtime: bool = False) -> dict[str, Path]:
     try:
         root_stat = root.lstat()
     except OSError:
@@ -186,7 +194,7 @@ def _inventory(root: Path) -> dict[str, Path]:
                 continue
             if not stat.S_ISREG(entry_stat.st_mode):
                 _fail("ARTIFACT_FILE_TYPE_INVALID")
-            _validate_mode(entry_stat.st_mode, directory=False)
+            _validate_mode(entry_stat.st_mode, directory=False, executable=runtime)
             if entry_stat.st_nlink != 1:
                 _fail("ARTIFACT_HARDLINK")
             identity = (entry_stat.st_dev, entry_stat.st_ino)
@@ -239,6 +247,43 @@ def _digest_record(value: object, *, allow_subdirectories: bool) -> DigestRecord
     return DigestRecord(path=path, sha256=sha256, size=size)
 
 
+def _parse_compatibility(value: object) -> Compatibility:
+    if not isinstance(value, dict) or set(value) != {"runtime", "schemas"}:
+        _fail("COMPATIBILITY_INVALID")
+    runtime = value["runtime"]
+    if not isinstance(runtime, list) or not 2 <= len(runtime) <= MAX_ARTIFACT_FILES:
+        _fail("COMPATIBILITY_INVALID")
+    records = [_digest_record(record, allow_subdirectories=True) for record in runtime]
+    paths = [record.path for record in records]
+    if (
+        len(set(paths)) != len(paths)
+        or any(record.path != raw["path"] for record, raw in zip(records, runtime, strict=True))
+        or not {"bin/python", "requirements.lock"}.issubset(paths)
+        or any(record.size == 0 for record in records if record.path in {"bin/python", "requirements.lock"})
+    ):
+        _fail("COMPATIBILITY_INVALID")
+    schemas = value["schemas"]
+    if not isinstance(schemas, dict) or set(schemas) != {"compatible", "upgrade_required", "incompatible"}:
+        _fail("COMPATIBILITY_INVALID")
+    revisions: set[str] = set()
+    for items in schemas.values():
+        if (
+            not isinstance(items, list)
+            or len(items) > 1_024
+            or any(
+                not isinstance(item, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item)
+                for item in items
+            )
+            or len(set(items)) != len(items)
+            or revisions.intersection(items)
+        ):
+            _fail("COMPATIBILITY_INVALID")
+        revisions.update(items)
+    if not schemas["compatible"]:
+        _fail("COMPATIBILITY_INVALID")
+    return Compatibility(runtime=records, schemas=schemas)
+
+
 def _parse_release_manifest(path: Path) -> ReleaseManifest:
     value = _read_json(path, limit=MAX_RELEASE_MANIFEST_BYTES, code="RELEASE_MANIFEST_INVALID")
     expected_keys = {
@@ -253,11 +298,13 @@ def _parse_release_manifest(path: Path) -> ReleaseManifest:
         "source",
         "wheel",
     }
+    if isinstance(value, dict) and type(value.get("schema_version")) is int and value["schema_version"] == 4:
+        expected_keys.add("compatibility")
     if (
         not isinstance(value, dict)
         or set(value) != expected_keys
         or type(value["schema_version"]) is not int
-        or value["schema_version"] != 3
+        or value["schema_version"] not in {3, 4}
     ):
         _fail("RELEASE_MANIFEST_SCHEMA_INVALID")
     source = value["source"]
@@ -346,6 +393,7 @@ def _parse_release_manifest(path: Path) -> ReleaseManifest:
         frontend_files=inventory["frontend_files"],
         wheel_members=inventory["wheel_members"],
         wheel_python_members=wheel_python_members,
+        compatibility=_parse_compatibility(value["compatibility"]) if value["schema_version"] == 4 else None,
     )
 
 
@@ -521,22 +569,99 @@ def verify(root: Path) -> VerificationResult:
         frontend=frontend,
         files=len(files),
         frontend_files=len(manifest.frontend),
+        manifest=manifest,
+    )
+
+
+def _verify_runtime(result: VerificationResult, runtime_root: Path | None) -> Compatibility:
+    contract = result.manifest.compatibility
+    if contract is None:
+        _fail("COMPATIBILITY_REQUIRED")
+    if runtime_root is None:
+        _fail("RUNTIME_EVIDENCE_REQUIRED")
+    files = _inventory(runtime_root.absolute(), runtime=True)
+    if set(files) != {record.path for record in contract.runtime}:
+        _fail("RUNTIME_INVENTORY_MISMATCH")
+    for record in contract.runtime:
+        _verify_digest(files[record.path], record)
+    if not files["bin/python"].stat().st_mode & stat.S_IXUSR:
+        _fail("RUNTIME_EXECUTABLE_REQUIRED")
+    return contract
+
+
+def schema_status(contract: Compatibility, revision: str | None) -> str:
+    """Classify an explicitly stated revision; never infer ordering or migration safety."""
+    if isinstance(revision, str):
+        for status, revisions in contract.schemas.items():
+            if revision in revisions:
+                return status
+    return "unknown"
+
+
+def verify_compatibility(
+    root: Path, *, runtime_root: Path | None, schema_revision: str | None,
+) -> VerificationResult:
+    """Offline compatibility only; does not authenticate provenance or authorize deployment."""
+    result = verify(root)
+    contract = _verify_runtime(result, runtime_root)
+    status = schema_status(contract, schema_revision)
+    if status != "compatible":
+        _fail(f"SCHEMA_{status.upper()}")
+    return result
+
+
+def verify_rollback(
+    candidate_root: Path, previous_root: Path, *, runtime_root: Path | None,
+    previous_runtime_root: Path | None, schema_revision: str | None,
+) -> VerificationResult:
+    """Check both artifact/runtime pairs and the previous app against the current schema.
+
+    The candidate need not accept the schema: that failure can itself motivate rollback.
+    No database downgrade, external-effect reversal or rollback execution is performed.
+    """
+    _verify_runtime(verify(candidate_root), runtime_root)
+    return verify_compatibility(
+        previous_root, runtime_root=previous_runtime_root, schema_revision=schema_revision,
     )
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify an extracted IMTégrale release artifact")
     parser.add_argument("artifact_root", type=Path)
+    parser.add_argument("--check-compatibility", action="store_true")
+    parser.add_argument("--runtime-root", type=Path)
+    parser.add_argument("--schema-revision")
+    parser.add_argument("--previous-release", type=Path)
+    parser.add_argument("--previous-runtime-root", type=Path)
     args = parser.parse_args()
+    if not args.check_compatibility and any(
+        item is not None for item in (
+            args.runtime_root, args.schema_revision, args.previous_release, args.previous_runtime_root,
+        )
+    ):
+        parser.error("compatibility inputs require --check-compatibility")
+    if args.previous_runtime_root is not None and args.previous_release is None:
+        parser.error("--previous-runtime-root requires --previous-release")
     try:
-        result = verify(args.artifact_root)
+        if args.previous_release is not None:
+            result = verify_rollback(
+                args.artifact_root, args.previous_release, runtime_root=args.runtime_root,
+                previous_runtime_root=args.previous_runtime_root, schema_revision=args.schema_revision,
+            )
+        elif args.check_compatibility:
+            result = verify_compatibility(
+                args.artifact_root, runtime_root=args.runtime_root, schema_revision=args.schema_revision,
+            )
+        else:
+            result = verify(args.artifact_root)
     except ReleaseArtifactError as exc:
         print(f"release-artifact: denied code={exc.code}", file=sys.stderr)
         return 1
     except Exception:
         print("release-artifact: denied code=VERIFIER_INTERNAL_ERROR", file=sys.stderr)
         return 1
-    print(f"release-artifact: ok files={result.files} frontend_files={result.frontend_files} hidden_files=1")
+    label = "release-compatibility" if args.check_compatibility else "release-artifact"
+    print(f"{label}: ok files={result.files} frontend_files={result.frontend_files} hidden_files=1")
     return 0
 
 

@@ -42,7 +42,7 @@ def auditor() -> ModuleType:
     return _load_script("audit_release")
 
 
-def _artifact(tmp_path: Path, auditor: ModuleType) -> Path:
+def _artifact(tmp_path: Path, auditor: ModuleType, *, compatibility: dict | None = None) -> Path:
     root = tmp_path / "artifact"
     frontend = root / "frontend"
     assets = frontend / "assets"
@@ -111,6 +111,7 @@ def _artifact(tmp_path: Path, auditor: ModuleType) -> Path:
         package_source=package_source,
         operator_source=operator_source,
         helper_source=helper_source,
+        compatibility=compatibility,
     )
     return root
 
@@ -508,3 +509,238 @@ def test_ci_release_build_removes_stale_build_and_audits_source_inventory() -> N
     assert "test ! -e build" in release
     assert "--package-source backend/app" in release
     assert release.index("rm -rf -- build") < release.index("pip wheel --no-deps")
+
+
+@pytest.fixture
+def compatible_release(tmp_path: Path, auditor: ModuleType) -> tuple[Path, Path]:
+    runtime = tmp_path / "runtime"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "lib").mkdir()
+    (runtime / "bin/python").write_bytes(b"synthetic interpreter; never execute\n")
+    (runtime / "bin/python").chmod(0o755)
+    (runtime / "requirements.lock").write_bytes(b"synthetic-dependency==1.0\n")
+    (runtime / "lib/dependency.bin").write_bytes(b"synthetic dependency bytes\n")
+    contract = {
+        "runtime": [
+            auditor._digest(path, manifest_path=path.relative_to(runtime).as_posix())
+            for path in sorted(runtime.rglob("*")) if path.is_file()
+        ],
+        "schemas": {"compatible": ["0029"], "upgrade_required": ["0028"], "incompatible": ["0030"]},
+    }
+    return _artifact(tmp_path, auditor, compatibility=contract), runtime
+
+
+def test_valid_runtime_schema_and_manifest_v4(compatible_release, verifier) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    result = verifier.verify_compatibility(root, runtime_root=runtime, schema_revision="0029")
+    assert result.manifest.compatibility is not None
+    assert result.files == 10
+    assert _manifest(root)["schema_version"] == 4
+    # Integrity-only verification stays available for v4 too.
+    assert verifier.verify(root).manifest == result.manifest
+
+
+def test_legacy_integrity_does_not_imply_compatibility(tmp_path, auditor, verifier) -> None:  # noqa: ANN001
+    root = _artifact(tmp_path, auditor)
+    assert verifier.verify(root).manifest.compatibility is None
+    with pytest.raises(verifier.ReleaseArtifactError, match="^COMPATIBILITY_REQUIRED$"):
+        verifier.verify_compatibility(root, runtime_root=None, schema_revision="0029")
+
+
+@pytest.mark.parametrize("relative", ["bin/python", "lib/dependency.bin", "requirements.lock"])
+def test_runtime_identity_mismatch(compatible_release, verifier, relative) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    path = runtime / relative
+    payload = path.read_bytes()
+    path.write_bytes(bytes([payload[0] ^ 1]) + payload[1:])
+    with pytest.raises(verifier.ReleaseArtifactError, match="^ARTIFACT_DIGEST_MISMATCH$"):
+        verifier.verify_compatibility(root, runtime_root=runtime, schema_revision="0029")
+
+
+@pytest.mark.parametrize("evidence", ["absent", "missing", "extra", "nonexecutable", "symlink"])
+def test_unverifiable_runtime_refused(compatible_release, verifier, evidence) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    code = "RUNTIME_INVENTORY_MISMATCH"
+    if evidence == "absent":
+        runtime = None
+        code = "RUNTIME_EVIDENCE_REQUIRED"
+    elif evidence == "missing":
+        (runtime / "lib/dependency.bin").unlink()
+    elif evidence == "extra":
+        (runtime / "extra").write_bytes(b"unbound")
+    elif evidence == "nonexecutable":
+        (runtime / "bin/python").chmod(0o644)
+        code = "RUNTIME_EXECUTABLE_REQUIRED"
+    else:
+        (runtime / "lib/dependency.bin").unlink()
+        (runtime / "lib/dependency.bin").symlink_to("../requirements.lock")
+        code = "ARTIFACT_SYMLINK"
+    with pytest.raises(verifier.ReleaseArtifactError, match=f"^{code}$"):
+        verifier.verify_compatibility(root, runtime_root=runtime, schema_revision="0029")
+
+
+@pytest.mark.parametrize(
+    ("revision", "status"),
+    [("0029", "compatible"), ("0028", "upgrade_required"), ("0030", "incompatible"),
+     (None, "unknown"), ("unobserved", "unknown"), ("00290", "unknown"), ([], "unknown")],
+)
+def test_schema_classification_and_activation_gate(compatible_release, verifier, revision, status) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    contract = verifier.verify(root).manifest.compatibility
+    assert verifier.schema_status(contract, revision) == status
+    if status == "compatible":
+        verifier.verify_compatibility(root, runtime_root=runtime, schema_revision=revision)
+    else:
+        with pytest.raises(verifier.ReleaseArtifactError, match=f"^SCHEMA_{status.upper()}$"):
+            verifier.verify_compatibility(root, runtime_root=runtime, schema_revision=revision)
+
+
+def test_schema_fixture_uses_known_graph_identities() -> None:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    graph = ScriptDirectory.from_config(Config(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    assert graph.get_revision("0030").down_revision == "0029"
+    assert graph.get_revision("0029").down_revision == "0028"
+    # Graph ancestry establishes identity only, never the declared compatibility sets.
+
+
+@pytest.mark.parametrize("revision", ["0029", "0030", None])
+def test_rollback_requires_previous_schema_compatibility(
+    compatible_release, tmp_path, verifier, revision,  # noqa: ANN001
+) -> None:
+    candidate, runtime = compatible_release
+    previous = tmp_path / "previous"
+    shutil.copytree(candidate, previous)
+    manifest = _manifest(previous)
+    manifest["source"]["sha"] = "b" * 40
+    _write_manifest(previous, manifest)
+    candidate_manifest = _manifest(candidate)
+    candidate_manifest["compatibility"]["schemas"] = {
+        "compatible": ["0029", "0030"], "upgrade_required": [], "incompatible": [],
+    }
+    _write_manifest(candidate, candidate_manifest)
+    if revision == "0029":
+        result = verifier.verify_rollback(
+            candidate, previous, runtime_root=runtime, previous_runtime_root=runtime,
+            schema_revision=revision,
+        )
+        assert result.manifest.source_sha == "b" * 40
+    else:
+        code = "SCHEMA_INCOMPATIBLE" if revision == "0030" else "SCHEMA_UNKNOWN"
+        with pytest.raises(verifier.ReleaseArtifactError, match=f"^{code}$"):
+            verifier.verify_rollback(
+                candidate, previous, runtime_root=runtime, previous_runtime_root=runtime,
+                schema_revision=revision,
+            )
+
+
+@pytest.mark.parametrize("evidence", ["missing", "different"])
+def test_previous_runtime_must_be_verified_for_rollback(
+    compatible_release, tmp_path, verifier, evidence,  # noqa: ANN001
+) -> None:
+    candidate, runtime = compatible_release
+    previous = tmp_path / "previous"
+    shutil.copytree(candidate, previous)
+    previous_runtime = None
+    code = "RUNTIME_EVIDENCE_REQUIRED"
+    if evidence == "different":
+        previous_runtime = tmp_path / "previous-runtime"
+        shutil.copytree(runtime, previous_runtime)
+        path = previous_runtime / "bin/python"
+        path.write_bytes(path.read_bytes().replace(b"synthetic", b"different"))
+        code = "ARTIFACT_DIGEST_MISMATCH"
+    with pytest.raises(verifier.ReleaseArtifactError, match=f"^{code}$"):
+        verifier.verify_rollback(
+            candidate, previous, runtime_root=runtime, previous_runtime_root=previous_runtime,
+            schema_revision="0029",
+        )
+
+
+@pytest.mark.parametrize("mutation", [
+    "missing_runtime", "empty_runtime", "duplicate_path", "bad_digest", "missing_interpreter",
+    "missing_schemas", "overlap", "duplicate_revision", "bad_revision", "empty_compatible", "unknown_field",
+    "missing_contract", "empty_interpreter", "path_alias",
+])
+def test_malformed_compatibility_refused(compatible_release, verifier, mutation) -> None:  # noqa: ANN001
+    root, _ = compatible_release
+    manifest = _manifest(root)
+    contract = manifest["compatibility"]
+    if mutation == "missing_runtime":
+        del contract["runtime"]
+    elif mutation == "empty_runtime":
+        contract["runtime"] = []
+    elif mutation == "duplicate_path":
+        contract["runtime"].append(contract["runtime"][0])
+    elif mutation == "bad_digest":
+        contract["runtime"][0]["sha256"] = "invalid"
+    elif mutation == "missing_interpreter":
+        contract["runtime"] = [item for item in contract["runtime"] if item["path"] != "bin/python"]
+    elif mutation == "missing_schemas":
+        del contract["schemas"]
+    elif mutation == "overlap":
+        contract["schemas"]["compatible"].append("0030")
+    elif mutation == "duplicate_revision":
+        contract["schemas"]["compatible"].append("0029")
+    elif mutation == "bad_revision":
+        contract["schemas"]["compatible"] = [29]
+    elif mutation == "empty_compatible":
+        contract["schemas"]["compatible"] = []
+    elif mutation == "missing_contract":
+        del manifest["compatibility"]
+    elif mutation == "empty_interpreter":
+        next(item for item in contract["runtime"] if item["path"] == "bin/python")["size"] = 0
+    elif mutation == "path_alias":
+        next(item for item in contract["runtime"] if item["path"] == "bin/python")["path"] = "bin/./python"
+    else:
+        contract["auto_approve"] = True
+    _write_manifest(root, manifest)
+    code = (
+        "RELEASE_MANIFEST_SCHEMA_INVALID"
+        if mutation in {"bad_digest", "missing_contract"} else "COMPATIBILITY_INVALID"
+    )
+    _denied(verifier, root, code)
+
+
+def test_duplicate_compatibility_json_key_refused(compatible_release, verifier) -> None:  # noqa: ANN001
+    root, _ = compatible_release
+    path = root / "release-manifest.json"
+    path.write_text(path.read_text().replace('"compatibility": {', '"compatibility": {}, "compatibility": {'))
+    _denied(verifier, root, "RELEASE_MANIFEST_INVALID")
+
+
+@pytest.mark.parametrize("revision", ["0029", "0030", None])
+def test_compatibility_cli(compatible_release, verifier, monkeypatch, capsys, revision) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    arguments = [
+        "verify_release_artifact.py", str(root), "--check-compatibility", "--runtime-root", str(runtime),
+    ]
+    if revision is not None:
+        arguments.extend(["--schema-revision", revision])
+    monkeypatch.setattr(sys, "argv", arguments)
+    assert verifier.main() == (0 if revision == "0029" else 1)
+    captured = capsys.readouterr()
+    if revision == "0029":
+        assert captured.out.startswith("release-compatibility: ok")
+    else:
+        assert "SCHEMA_" in captured.err
+
+
+def test_cli_cannot_silently_ignore_compatibility_inputs(verifier, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(sys, "argv", ["verify_release_artifact.py", "unused", "--schema-revision", "0029"])
+    with pytest.raises(SystemExit) as captured:
+        verifier.main()
+    assert captured.value.code == 2
+
+
+def test_auditor_refuses_malformed_contract(tmp_path, auditor) -> None:  # noqa: ANN001
+    with pytest.raises(ValueError, match="^COMPATIBILITY_INVALID$"):
+        _artifact(tmp_path, auditor, compatibility={})
+    assert not (tmp_path / "artifact/release-manifest.json").exists()
+
+
+def test_compatibility_still_checks_artifact_integrity(compatible_release, verifier) -> None:  # noqa: ANN001
+    root, runtime = compatible_release
+    (root / "frontend/assets/app-fictive.js").write_bytes(b"tampered")
+    with pytest.raises(verifier.ReleaseArtifactError, match="^ARTIFACT_SIZE_MISMATCH$"):
+        verifier.verify_compatibility(root, runtime_root=runtime, schema_revision="0029")

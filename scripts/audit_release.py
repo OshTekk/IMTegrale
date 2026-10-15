@@ -11,6 +11,7 @@ import zipfile
 from pathlib import Path
 
 from check_secrets import MAX_SCAN_BYTES, scan_paths, scan_text
+from verify_release_artifact import _parse_compatibility
 
 FORBIDDEN_WHEEL_PARTS = frozenset({"tests", "private", "releases", "content"})
 SOURCE_SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
@@ -66,6 +67,7 @@ def audit(
     package_source: Path,
     operator_source: Path,
     helper_source: Path,
+    compatibility: dict[str, object] | None = None,
 ) -> dict[str, object]:
     if not wheel.is_file() or wheel.suffix != ".whl":
         raise ValueError("Exactly one built wheel is required")
@@ -158,6 +160,10 @@ def audit(
             "wheel_python_members": expected_python_members,
         },
     }
+    if compatibility is not None:
+        _parse_compatibility(compatibility)
+        manifest["schema_version"] = 4
+        manifest["compatibility"] = compatibility
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return manifest
