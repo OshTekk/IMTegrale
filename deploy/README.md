@@ -59,7 +59,8 @@ le bundle exact. Aucun nouveau constructeur, ordonnanceur ou service n'est ajout
 La CLI d'audit produit toujours V3 ; ne pas inventer un runtime V4 pour franchir
 une étape. Les contrôles et budgets du build restent des prérequis distincts ;
 le rapport ci-dessous ne les exécute pas et ne recherche aucune nouvelle version.
-La divergence pnpm identifiée en U3 reste à résoudre avant automatisation du build.
+U5 aligne les deux étapes pnpm du workflow sur la déclaration du projet ; Node 22
+reste la ligne CI existante, sans activation ni exécution distante du workflow.
 
 Pour un candidat déjà disponible localement, une commande en lecture seule donne
 un résultat JSON borné, sans installation ni accès à une base :
@@ -111,6 +112,44 @@ compilation Python, cohérence des dépendances et contrôles de diff acceptés.
 Les tests réutilisent les fixtures synthétiques existantes et vérifient la lecture
 seule ainsi que les trois autorisations/preuves toujours à `false` ; aucun runtime
 Linux réel, éditeur de confiance ou déploiement n'est qualifié.
+
+### U5 — build local reproductible et propositions existantes
+
+`frontend/package.json` reste l'autorité pnpm (`12.3.4`) et autorise Node
+`^22.18.0 || ^24.18.1`. Les deux pins CI `11.9.0` sont corrigés sans modifier
+Node. Le dry run local utilise Node **24.18.1** et pnpm **12.3.4**.
+
+Le premier install gelé a démontré une incohérence supplémentaire : pnpm 12
+exige son entrée `packageManagerDependencies`, absente du lock historique.
+Une exécution de `pnpm install --lockfile-only --ignore-scripts` ajoute uniquement
+le document d'environnement pnpm 12.3.4 et ses intégrités. Le document applicatif
+du lock est inchangé, sans mise à jour de dépendances. L'installation suivante
+avec `--frozen-lockfile` passe. Le lecteur SBOM existant parcourt désormais tous
+les blocs `packages` afin de conserver pnpm **et** les dépendances frontend.
+Voir la [structure standard du lock pnpm](https://pnpm.io/lockfile).
+
+`.github/dependabot.yml` propose déjà des groupes pip, npm et GitHub Actions
+hebdomadaires (limite de cinq PR par écosystème). Configuration inchangée ; son
+état d'exécution distant n'a pas été inspecté ou activé.
+
+Dry run : installation gelée → contrôles frontend/build → wheel avec les outils
+fixés dans `pyproject.toml` → SBOM/audit existants → vérification/smoke du bundle
+exact → `--qualification-report`. Sorties locales ignorées : `tmp/u5/artifacts`
+et `tmp/u5/qualification.json`. Le résultat V3 reste
+`INTEGRITY_VALID_BUT_COMPATIBILITY_UNPROVEN`, raison `COMPATIBILITY_REQUIRED`,
+code 1 attendu ; les trois preuves/autorisations du rapport restent `false`.
+Le smoke et le contrôle OpenAPI passent avec `deploy/requirements.lock` installé
+dans un environnement Python 3.12.15/macOS isolé. Aucun changement de l'API n'est
+fait pour accommoder les différences de génération des dépendances dev plus récentes.
+
+Deux builds frontend donnent les mêmes 116 fichiers ; deux wheels sont identiques
+avec `SOURCE_DATE_EPOCH` fixé au timestamp du commit source. Cela démontre la
+répétabilité locale, pas la reproductibilité entre OS ni une provenance de confiance.
+Validation : 202 tests frontend, 98 tests ciblés de release/audit et 1270 tests
+applicatifs passent (51 avertissements SQLite existants). API générée, lint/format,
+typecheck, budgets, politique d'audit, Ruff/sécurité, syntaxe, cohérence Python,
+scan de secrets des fichiers U5 et diff vérifiés. Aucun nouveau lanceur, service,
+format de manifeste, runtime Linux ou mécanisme d'activation n'est ajouté.
 
 La révision `0017` supprime physiquement les anciennes colonnes de mot de passe IMT. Si l'opérateur choisit l'exception facultative pour son unique compte propriétaire, il doit créer **avant** la migration `/etc/botnote/owner-imt-password`, sans passer le secret dans l'historique du shell, puis l'installer en `botnote:botnote 0400`. Conserver uniquement `BOTNOTE_OWNER_IMT_PASSWORD_FILE` dans le profil privé du sync worker et fournir le login par le credential systemd root-only `owner-imt-username`. Aucun autre service et aucun autre compte ne doivent recevoir cet identifiant ou ce secret local.
 

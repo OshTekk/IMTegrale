@@ -44,7 +44,8 @@ def node_components(path: Path) -> list[dict[str, object]]:
             in_packages = True
             continue
         if raw_line == "snapshots:":
-            break
+            in_packages = False
+            continue
         if not in_packages:
             continue
         match = PNPM_PACKAGE.fullmatch(raw_line)

@@ -46,6 +46,8 @@ def test_sbom_is_deterministic_and_derived_from_both_locks() -> None:
     assert first["bomFormat"] == "CycloneDX"
     assert "pkg:pypi/fastapi@0.139.0" in references
     assert "pkg:npm/react@19.2.7" in references
+    package_manager = json.loads((root / "frontend/package.json").read_text())["packageManager"]
+    assert f"pkg:npm/{package_manager}" in references
 
 
 def test_release_audit_rejects_secrets_inside_wheel(tmp_path) -> None:

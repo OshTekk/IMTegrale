@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sys
 import zipfile
@@ -509,6 +510,17 @@ def test_ci_release_build_removes_stale_build_and_audits_source_inventory() -> N
     assert "test ! -e build" in release
     assert "--package-source backend/app" in release
     assert release.index("rm -rf -- build") < release.index("pip wheel --no-deps")
+
+
+def test_ci_pnpm_setup_matches_project_toolchain_and_keeps_node_22() -> None:
+    root = Path(__file__).resolve().parents[2]
+    package = json.loads((root / "frontend/package.json").read_text())
+    workflow = (root / ".github/workflows/ci.yml").read_text()
+    versions = re.findall(r"uses: pnpm/action-setup@[^\n]+\n\s+with:\n\s+version: ([^\n]+)", workflow)
+    assert versions and len(versions) == workflow.count("uses: pnpm/action-setup@")
+    assert all(f"pnpm@{version}" == package["packageManager"] for version in versions)
+    assert all(version == package["engines"]["pnpm"] for version in versions)
+    assert workflow.count('node-version: "22"') == len(versions)
 
 
 @pytest.fixture
