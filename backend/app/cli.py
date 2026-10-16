@@ -13,7 +13,7 @@ from app.database import Base, SessionLocal, engine
 from app.observability import configure_json_logging
 from app.services.operations import operational_alert_codes
 from app.services.sync import sync_account, sync_all_accounts, sync_due_accounts
-from app.services.worker_runtime import ISOLATED_SYNC_RUNTIME_DETAILS, run_worker
+from app.services.worker_runtime import ISOLATED_SYNC_RUNTIME_DETAILS, run_general_worker, run_worker
 
 
 def _runtime_role(command: str, worker_kind: str | None = None) -> RuntimeRole:
@@ -90,7 +90,7 @@ def main() -> None:
     subparsers.add_parser("sync-due")
     subparsers.add_parser("sync-worker")
     worker = subparsers.add_parser("worker")
-    worker.add_argument("kind", choices=("calendar", "outbox", "scheduler"))
+    worker.add_argument("kind", choices=("calendar", "outbox", "scheduler", "general"))
     subparsers.add_parser("create-schema")
     admin_bootstrap = subparsers.add_parser("admin-bootstrap")
     admin_bootstrap.add_argument("--username", required=True)
@@ -199,7 +199,10 @@ def main() -> None:
     elif args.command == "sync-worker":
         _run_isolated_sync_worker()
     elif args.command == "worker":
-        run_worker(args.kind)
+        if args.kind == "general":
+            run_general_worker()
+        else:
+            run_worker(args.kind)
     elif args.command == "create-schema":
         Base.metadata.create_all(engine)
     elif args.command == "admin-bootstrap":

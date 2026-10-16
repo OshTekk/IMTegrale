@@ -5,6 +5,7 @@ import os
 import secrets
 import signal
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
@@ -37,6 +38,59 @@ ISOLATED_SYNC_RUNTIME_DETAILS: dict[str, int | bool | str] = {
 WORKER_POLL_SECONDS = 2
 HEARTBEAT_INTERVAL = timedelta(seconds=30)
 MAINTENANCE_INTERVAL = timedelta(hours=1)
+GENERAL_WORKER_KINDS = ("calendar", "outbox", "scheduler")
+GENERAL_SHUTDOWN_SECONDS = 15
+
+
+def _stop_event() -> threading.Event:
+    stop = threading.Event()
+
+    def request_stop(_signum, _frame) -> None:  # noqa: ANN001
+        stop.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    return stop
+
+
+def run_general_worker() -> None:
+    """Run the existing three loops with independent sessions and one lifecycle."""
+    stop = _stop_event()
+    failed = threading.Event()
+
+    def run(kind: WorkerKind) -> None:
+        try:
+            _run_worker(kind, stop=stop)
+        except BaseException as exc:
+            failed.set()
+            logger.error(
+                "general_worker_loop_failed",
+                extra={"worker_kind": kind, "error_type": type(exc).__name__},
+            )
+        finally:
+            if not stop.is_set():
+                failed.set()
+            stop.set()
+
+    threads = []
+    try:
+        for kind in GENERAL_WORKER_KINDS:
+            # A blocked handler must not keep the process alive beyond shutdown.
+            # Abrupt exit leaves its claim for the existing lease recovery path.
+            thread = threading.Thread(target=run, args=(kind,), name=f"worker-{kind}", daemon=True)
+            thread.start()
+            threads.append(thread)
+        stop.wait()
+    finally:
+        stop.set()
+        deadline = time.monotonic() + GENERAL_SHUTDOWN_SECONDS
+        for thread in threads:
+            thread.join(max(0, deadline - time.monotonic()))
+        if any(thread.is_alive() for thread in threads):
+            failed.set()
+            logger.error("general_worker_shutdown_timeout")
+    if failed.is_set():
+        raise RuntimeError("GENERAL_WORKER_FAILED")
 
 
 def _runtime_instance_id(kind: str) -> str:
@@ -89,6 +143,16 @@ def run_worker(
     runtime_details: dict[str, int | bool | str] | None = None,
     sync_runtime: SyncRuntimeContext | None = None,
 ) -> None:
+    _run_worker(kind, runtime_details=runtime_details, sync_runtime=sync_runtime)
+
+
+def _run_worker(
+    kind: WorkerKind,
+    *,
+    stop: threading.Event | None = None,
+    runtime_details: dict[str, int | bool | str] | None = None,
+    sync_runtime: SyncRuntimeContext | None = None,
+) -> None:
     if kind == "sync" and runtime_details != ISOLATED_SYNC_RUNTIME_DETAILS:
         raise RuntimeError("SYNC_WORKER_NOT_ISOLATED")
     if kind == "sync" and sync_runtime is None:
@@ -96,7 +160,8 @@ def run_worker(
     if kind != "sync" and sync_runtime is not None:
         raise RuntimeError("SYNC_RUNTIME_CONTEXT_FORBIDDEN")
     base_details = dict(runtime_details or {})
-    stop = threading.Event()
+    if stop is None:
+        stop = _stop_event()
     instance_id = _runtime_instance_id(kind)
     started_at = utcnow()
     last_heartbeat_at: datetime | None = None
@@ -121,11 +186,6 @@ def run_worker(
         )
         last_heartbeat_at = current
 
-    def request_stop(_signum, _frame) -> None:  # noqa: ANN001
-        stop.set()
-
-    signal.signal(signal.SIGTERM, request_stop)
-    signal.signal(signal.SIGINT, request_stop)
     heartbeat(state="starting", force=True)
     try:
         if kind == "scheduler":

@@ -25,6 +25,7 @@ class RuntimeRole(StrEnum):
     CALENDAR = "calendar"
     OUTBOX = "outbox"
     SCHEDULER = "scheduler"
+    GENERAL = "general"
     OPERATIONS = "operations"
     CLI = "cli"
 
@@ -49,7 +50,7 @@ RUNTIME_IDENTIFIER_ENVIRONMENT_VARIABLES = {
 }
 _RUNTIME_IDENTIFIER_ALLOWED_ROLES = {
     "autonomous_sync_canary_account_ids": frozenset(
-        {RuntimeRole.WEB, RuntimeRole.SCHEDULER, RuntimeRole.SYNC}
+        {RuntimeRole.WEB, RuntimeRole.SCHEDULER, RuntimeRole.SYNC, RuntimeRole.GENERAL}
     ),
     "owner_imt_username": frozenset({RuntimeRole.SYNC}),
     "learning_allowed_imt_usernames": frozenset({RuntimeRole.WEB}),
@@ -456,6 +457,7 @@ class Settings(BaseSettings):
             RuntimeRole.SYNC_MIGRATION,
             RuntimeRole.CALENDAR,
             RuntimeRole.OUTBOX,
+            RuntimeRole.GENERAL,
             RuntimeRole.CLI,
         }
         needs_token_pepper = runtime_role in {
@@ -463,12 +465,21 @@ class Settings(BaseSettings):
             RuntimeRole.SYNC,
             RuntimeRole.SYNC_MIGRATION,
             RuntimeRole.SCHEDULER,
+            RuntimeRole.GENERAL,
             RuntimeRole.CLI,
         }
         if needs_credential_key and not self.credential_key:
             raise RuntimeError("BOTNOTE_CREDENTIAL_KEY is required")
         if needs_token_pepper and not self.token_pepper:
             raise RuntimeError("BOTNOTE_TOKEN_PEPPER is required")
+        if runtime_role is RuntimeRole.GENERAL and not self.database_url.startswith("postgresql+psycopg:"):
+            raise RuntimeError("GENERAL_WORKER_REQUIRES_POSTGRESQL")
+        if (
+            runtime_role is RuntimeRole.GENERAL
+            and self.database_url.startswith("postgresql")
+            and self.database_pool_size + self.database_max_overflow < 3
+        ):
+            raise RuntimeError("GENERAL_WORKER_REQUIRES_THREE_DATABASE_CONNECTIONS")
         if self.environment == "test":
             return
 

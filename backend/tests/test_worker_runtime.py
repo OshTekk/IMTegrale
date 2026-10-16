@@ -178,3 +178,20 @@ def test_scheduler_worker_reports_cycle_and_maintenance_failures(monkeypatch) ->
 
     assert [item["state"] for item in error_heartbeats] == ["starting", "error", "stopping"]
     assert error_heartbeats[1]["details"] == {"error_code": "RuntimeError"}
+
+
+def test_general_worker_fails_if_any_loop_exits(monkeypatch) -> None:  # noqa: ANN001
+    import threading
+
+    stop = threading.Event()
+    monkeypatch.setattr(worker_runtime, "_stop_event", lambda: stop)
+
+    def loop(kind, *, stop):  # noqa: ANN001
+        if kind == "outbox":
+            raise RuntimeError("synthetic fatal loop failure")
+        assert stop.wait(5)
+
+    monkeypatch.setattr(worker_runtime, "_run_worker", loop)
+    with pytest.raises(RuntimeError, match="GENERAL_WORKER_FAILED"):
+        worker_runtime.run_general_worker()
+    assert stop.is_set()

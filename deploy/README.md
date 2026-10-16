@@ -7,6 +7,46 @@ La production utilise deux liens atomiques :
 
 ## Préparation
 
+### W1 — worker général, source locale uniquement
+
+`botnote worker general` exécute calendar, outbox et scheduler dans trois
+threads du même processus. Chaque thread appelle la boucle existante, qui ouvre
+ses propres sessions ; aucun Session SQLAlchemy ni claim n'est partagé. Calendar
+et outbox traitent un élément par itération et attendent deux secondes à vide.
+Le scheduler conserve sa cadence configurée (60 secondes par défaut), ses lots
+existants et la maintenance horaire. Un cycle scheduler bloqué ne sérialise pas
+les deux consommateurs. Les transactions, leases, backoffs et dead letters
+restent ceux des services de domaine existants.
+
+Les exceptions ordinaires gardent leur traitement actuel. Une sortie fatale
+d'un thread arrête les autres et fait échouer le processus ; systemd devra alors
+redémarrer l'ensemble. SIGTERM/SIGINT interdit les nouvelles itérations et laisse
+au travail engagé un budget commun de 15 secondes. Au-delà, le processus échoue
+et ses threads daemon ne prolongent pas sa durée de vie : les claims inachevés
+restent à récupérer par expiration du lease, sans acknowledgement artificiel.
+Comme auparavant, cela ne donne pas de livraison Telegram « exactly once ».
+Les heartbeats restent séparés par composant, avec le PID commun et un identifiant
+d'instance frais ; les critères de readiness ne changent pas.
+
+Le rôle `general` exige PostgreSQL, la clé utilisée par calendar/outbox et le token pepper
+utilisé par scheduler, ainsi qu'au moins trois connexions PostgreSQL possibles.
+Il accepte le credential canary du scheduler, sans accès au login propriétaire
+ni aux credentials HPKE du sync isolé. Les trois rôles actuels utilisent déjà
+`botnote:botnote` et le même profil d'environnement ; leurs limites mémoire
+indépendantes et leurs redémarrages séparés ne subsistent pas dans le mode commun.
+
+**Aucune unité n'est changée ou activée par W1.** Après qualification Linux, un
+mode exclusif pourrait remplacer `botnote-job-worker@calendar.service`,
+`botnote-job-worker@outbox.service` et `botnote-scheduler.service` par une seule
+unité généraliste, en gardant web et sync isolé : cinq processus vers trois.
+Ne jamais démarrer les deux modes ensemble. La future unité devra recevoir le
+credential canary du scheduler et un timeout d'arrêt supérieur aux 15 secondes
+internes ; ses limites mémoire/CPU, credentials, KillMode/cgroup, comportement
+OOM, arrêt forcé et contrats de déploiement doivent être qualifiés sous Linux.
+La concurrence Python ne constitue pas une garantie de latence temps réel.
+
+### Préparation existante
+
 1. Exécuter les tests backend, les tests frontend, le typecheck, le build, le scan de secrets, les audits de dépendances et l'audit de l'artefact. La CI construit le wheel et le frontend depuis les locks, génère un SBOM CycloneDX, contrôle leurs frontières, produit un manifeste SHA-256 puis exécute le smoke-test sur le wheel installé.
 2. Copier `deploy/network.env.example` vers `/etc/default/botnote-network` sur le PVE, remplacer toutes les valeurs d'exemple, puis installer ce fichier en `root:root 0600`. Les configurations Nginx, dnsmasq, Proxmox et nftables du dépôt décrivent le même réseau d'exemple : les rendre avec ces valeurs avant installation et contrôler le diff produit.
 3. Créer un dump PostgreSQL chiffré et un `vzdump` du conteneur, puis tester l'archive Zstandard. Pour un lancement manuel depuis une session administrative durcie, exécuter `umask 022; vzdump ...` dans un sous-shell : le `umask 027` interactif empêcherait sinon l'utilisateur mappé du conteneur non privilégié de traverser le répertoire temporaire.

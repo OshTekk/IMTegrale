@@ -51,6 +51,34 @@ def _production_settings(tmp_path: Path, **updates) -> Settings:  # noqa: ANN003
     return Settings(_env_file=None, **values)
 
 
+def test_general_role_requires_both_secrets_and_pool_capacity(tmp_path) -> None:  # noqa: ANN001
+    settings = _production_settings(tmp_path)
+    settings.validate_for_runtime(RuntimeRole.GENERAL)
+    settings.database_url = "sqlite+pysqlite:///:memory:"
+    with pytest.raises(RuntimeError, match="GENERAL_WORKER_REQUIRES_POSTGRESQL"):
+        settings.validate_for_runtime(RuntimeRole.GENERAL)
+    settings.database_url = "postgresql+psycopg:///botnote"
+    settings.database_pool_size = 1
+    settings.database_max_overflow = 1
+    with pytest.raises(RuntimeError, match="GENERAL_WORKER_REQUIRES_THREE_DATABASE_CONNECTIONS"):
+        settings.validate_for_runtime(RuntimeRole.GENERAL)
+    settings.database_pool_size = 3
+    settings.credential_key = ""
+    with pytest.raises(RuntimeError, match="BOTNOTE_CREDENTIAL_KEY is required"):
+        settings.validate_for_runtime(RuntimeRole.GENERAL)
+    settings.credential_key = base64.urlsafe_b64encode(b"c" * 32).decode()
+    settings.token_pepper = ""
+    with pytest.raises(RuntimeError, match="BOTNOTE_TOKEN_PEPPER is required"):
+        settings.validate_for_runtime(RuntimeRole.GENERAL)
+
+
+@pytest.mark.parametrize("credential", ["owner-imt-username", "learning-allowed-imt-usernames"])
+def test_general_role_rejects_unrelated_identifier_credentials(tmp_path, monkeypatch, credential) -> None:
+    _install_runtime_identifier_credentials(tmp_path, monkeypatch, {credential: "synthetic"})
+    with pytest.raises(RuntimeError, match="FORBIDDEN_FOR_ROLE"):
+        _production_settings(tmp_path).validate_for_runtime(RuntimeRole.GENERAL)
+
+
 def _install_runtime_identifier_credentials(
     tmp_path: Path,
     monkeypatch,
@@ -113,6 +141,7 @@ def test_runtime_identifiers_are_loaded_only_for_proven_consumers(
         autonomous_sync_rollout="canary",
     )
     scheduler.validate_for_runtime(RuntimeRole.SCHEDULER)
+    scheduler.validate_for_runtime(RuntimeRole.GENERAL)
     assert scheduler.autonomous_sync_canary_account_ids == [canary_id]
     assert scheduler.owner_imt_username == ""
     assert scheduler.learning_allowed_imt_usernames == []

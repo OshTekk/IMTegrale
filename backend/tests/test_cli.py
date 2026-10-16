@@ -84,6 +84,16 @@ def test_sync_worker_uses_only_the_dedicated_command(monkeypatch) -> None:
         cli.main()
 
 
+def test_general_worker_dispatches_without_changing_legacy_workers(monkeypatch) -> None:
+    selected = []
+    monkeypatch.setattr(cli, "get_settings", StubSettings)
+    monkeypatch.setattr(cli, "run_general_worker", lambda: selected.append("general"))
+    monkeypatch.setattr("sys.argv", ["botnote", "worker", "general"])
+    cli.main()
+    assert selected == ["general"]
+    assert StubSettings.validated_roles[-1] is RuntimeRole.GENERAL
+
+
 def test_isolated_sync_worker_fails_before_run_worker_when_credentials_fail(
     monkeypatch,
 ) -> None:  # noqa: ANN001
