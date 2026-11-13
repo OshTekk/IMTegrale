@@ -387,6 +387,35 @@ def test_sync_reuses_encrypted_session_across_clients(
         assert b"opaque-session-value" not in stored.hpke_envelope
 
 
+@pytest.mark.parametrize("actor,expected", [("owner", True), ("admin", True), ("automatic", False)])
+def test_manual_sync_refreshes_recent_competencies(
+    monkeypatch,
+    pass_session_runtime: SyncRuntimeContext,
+    actor: str,
+    expected: bool,
+) -> None:
+    monkeypatch.setattr(get_settings(), "environment", "production")
+
+    class MetadataClient(FakePassClient):
+        def fetch_entries_authenticated(self, **kwargs):
+            assert kwargs["include_competencies"] is expected
+            return super().fetch_entries_authenticated(**kwargs)
+
+    monkeypatch.setattr(pass_gateway, "ImtPassClient", MetadataClient)
+    account = create_account()
+    seed_service_session(account, pass_session_runtime)
+    with SessionLocal() as db:
+        managed = db.get(Account, account.id)
+        managed.ue_metadata_refreshed_at = utcnow() - timedelta(days=28)
+        db.commit()
+        pass_gateway.perform_sync_operation(
+            db=db,
+            account=managed,
+            actor=actor,
+            sync_runtime=pass_session_runtime,
+        )
+
+
 def test_rejected_session_requires_reauthentication_without_password_fallback(
     monkeypatch,
     pass_session_runtime: SyncRuntimeContext,

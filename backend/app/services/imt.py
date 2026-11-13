@@ -1099,15 +1099,17 @@ def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
             raise ImtFetchError("COMPETENCES a fourni une UE mal formée")
         status_value = row.get("valide")
         semester_value = row.get("semestre")
-        if (
-            not isinstance(status_value, str)
-            or _fold(_clean(status_value)) not in OFFICIAL_RESULT_STATUSES
-            or semester_value is None
-            or not str(semester_value).strip()
-        ):
+        if not isinstance(status_value, str) or _fold(_clean(status_value)) not in OFFICIAL_RESULT_STATUSES:
             continue
         title_value = row.get("nom")
         official_code_value = row.get("code")
+        # Some official results have no semester yet. Only empty placeholders
+        # may be skipped; incomplete results must fail validation explicitly.
+        if (semester_value is None or not str(semester_value).strip()) and not any(
+            row.get(field) is not None and str(row[field]).strip()
+            for field in ("nom", "code", "grade_calcule", "credit_calcule", "credit_presente")
+        ):
+            continue
         if not isinstance(title_value, str) or not isinstance(official_code_value, str):
             raise ImtFetchError("COMPETENCES a fourni une UE incomplète")
         title = _clean(title_value)
@@ -1131,9 +1133,7 @@ def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
             raise ImtFetchError("COMPETENCES a fourni des crédits ECTS invalides")
         earned_value = row.get("credit_calcule")
         earned_credits = (
-            None
-            if earned_value is None or str(earned_value).strip() == ""
-            else _decimal(earned_value)
+            None if earned_value is None or str(earned_value).strip() == "" else _decimal(earned_value)
         )
         if earned_credits is not None and (
             not math.isfinite(earned_credits) or not 0 <= earned_credits <= credits

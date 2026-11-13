@@ -10,7 +10,7 @@ from app.database import Base, SessionLocal
 from app.models import Account, Event, Note, SyncRequest
 from app.services import sync as sync_service
 from app.services import sync_control
-from app.services.imt import ImtFetchError, ImtPassClient, PassEntry
+from app.services.imt import ImtFetchError, ImtPassClient, PassEntry, parse_competency_api_payload
 from app.services.jobs import process_one
 from app.services.sync_control import (
     SyncCooldownActive,
@@ -46,6 +46,68 @@ def clear_cooldown(account_id: str) -> None:
         account.sync_active_request_id = None
         account.sync_active_until = None
         db.commit()
+
+
+def test_manual_sync_recovers_official_metadata_for_new_ue(
+    client: TestClient,
+    monkeypatch,
+    pass_session_runtime,
+) -> None:
+    calls = 0
+
+    def notes(pass_client, _username, _password):
+        nonlocal calls
+        calls += 1
+        rows = [
+            {
+                "nom": "Outils mathématiques S5",
+                "semestre": "Semestre 1",
+                "valide": "Validé",
+                "code": "FIP-SIT130-BR-2025",
+                "grade_calcule": "B",
+                "credit_calcule": 4,
+                "credit_presente": 4,
+            }
+        ]
+        if calls > 1 and pass_client.include_competencies_on_fetch:
+            rows.append(
+                {
+                    "nom": "Troisième période en entreprise",
+                    "semestre": None,
+                    "valide": "Validé",
+                    "code": "FIP-ENT130-BR-2026",
+                    "grade_calcule": "B",
+                    "credit_calcule": 6,
+                    "credit_presente": 6,
+                }
+            )
+        pass_client.last_competency_ues = (
+            parse_competency_api_payload({"data": rows})
+            if pass_client.include_competencies_on_fetch
+            else None
+        )
+        return [PassEntry("SIT130", "Examen", 15, 1, False), PassEntry("ENT130", "Rapport", 17.25, 1, False)]
+
+    monkeypatch.setattr(ImtPassClient, "fetch_entries", notes)
+    account_id = login_owner(client, "metadata-recovery@example.test")
+    before = next(ue for ue in client.get("/api/v1/dashboard").json()["ues"] if ue["code"] == "ENT130")
+    assert before["credits_ects"] is None
+    assert before["grade_source"] == "pass_calculated"
+    clear_cooldown(account_id)
+    accepted = client.post("/api/v1/sync", json={}, headers=csrf_headers(client))
+    assert accepted.status_code == 202
+    assert process_one("sync", sync_runtime=pass_session_runtime) is True
+    dashboard = client.get("/api/v1/dashboard").json()
+    ue = next(ue for ue in dashboard["ues"] if ue["code"] == "ENT130")
+    assert ue["title"] == "Troisième période en entreprise"
+    assert ue["official_code"] == "FIP-ENT130-BR-2026"
+    assert ue["grade"] == "B"
+    assert ue["grade_source"] == "competences"
+    assert ue["credits_ects"] == ue["earned_credits_ects"] == 6
+    assert ue["metadata_refreshed_at"] is not None
+    assert ue["semester"] is None  # Do not invent an academic semester.
+    with SessionLocal() as db:
+        assert db.get(SyncRequest, accepted.json()["request_id"]).status == "succeeded"
 
 
 def test_manual_sync_uses_server_cooldown_retry_after_and_idempotency(
