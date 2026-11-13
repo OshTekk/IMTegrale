@@ -1,44 +1,44 @@
-# État projet — 13 novembre 2026
+# État projet — 14 novembre 2026
 
 ## État actuel & Commits certifiés
-- Hotfix NON DÉPLOYÉ ; SHA réellement actif : 1805eceb5763e8e59d621924a0a8ab252a337ccc.
-- Production Python 3.11.2 / Alembic 0029 ; cinq PID/invocations M1 inchangés,
-  live/ready200, quatre heartbeats ok frais liés aux bons PID ;4 dead letters historiques / 0 tâche en cours.
-- Candidat exact : 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1, CI 43455963407 : 6 jobs verts dont release-artifact+roundtrip ; bundle de 121 fichiers vérifié, aucun rebuild.
-- Budget lifecycle total 7/7 ÉPUISÉ ; sept échecs conservés sans reset ; aucun huitième essai autorisé.
-- Essai 7 après préflight réel v7 PASS + audit PASS : refus agent/artefact PASS,
-  première livraison échoue ; double démarrage du groupe de quatre puis arrêt, sans scheduler/ingress.
-- CT203 arrêté ; sélecteurs synthétiques M1 mais état rollback_required : rollback NON certifié.
-- Preuve delivery/lifecycle-ledger-total7.json ; registre6 antérieur conservé séparément.
-- Cause racine de l’essai 7 INCONNUE : exceptions initiale/repli masquées par agent_failed.
-- Déployeur réellement essayé : v7 / 1dc429a ; qualification complète et livraison reviewer REJECT.
-- Correctif observabilité LOCAL ef19fcd, privé /private/tmp/imtegrale-competences-deployer :
-  diagnostics mémoire bornés, pipe nonbloquant, aucunI/O critique ;81 tests + 4 sous-tests PASS,
-  reviewer SOURCE PASS seulement ; payload v9 / 25 modules non installé/non qualifié sous Linux.
-- Préflight privé corrigé : chemins/owners/modes/exes/profils/allowlist/artefacts/capacité,
-  PGsetting READONLY admin sur le même cluster sans GRANT ; alias socket prouvé ; SYSV noyau exact.
-- Guard ExecStartPre (credentials prêtes) et démarrages bornés sérialisés ; composant natif
-  états fictifs, ownermort/reboot/refus puis reprise sansresetPASS ; ne certifie pas livraison.
-- Préparateur froid5d41c00 et seal6c06ec2 auditésSOURCEPASS mais NON exécutés en production.
-- CAtrust/seal production absents ; aucun code/runtime/lien/worker prod modifié.
-- Backups PG/LXC/restauration0029 valides ;28fichiers identiques au backup.
-- Notes0changée depuis dump, compte1updated : dump frais/restauration requis avant activation.
-- Budget backup2/3 inchangé ; scriptsrenouvellement audités/6testsPASS, non exécutés.
-- Actionsfalse vérifié ; CT203stoppé et temporaires absents/inactifs ; anciens échecs préservés.
-- Aucune sync posthotfix ; ENT130S6/A/5 et total61 NON VÉRIFIÉS ; dernière UI antérieure56.
-- Phase2produit7c8b5f1d533a775e5ddc4bf597f5dfa0f074b689 séparée/non déployée.
-- Étude57c84d370a021d515b7553f687aed5e251edca49, worktree
-  /private/tmp/imtegrale-sync-freshness-study :4tests/reviewerSTUDYPASS ; aucunpush.
-- Modèle5jours nominal : hotfix58/7c86 nonconformes24h ; full24=102/coordonnée90.
-- Fraîcheur/manuels +28 hotfix→7c puis+4PASS ; gainconditionnel12 vsfull24,
-  aucun gain réseauprod mesuré ni économie à qualité égale en panne.
+- Hotfix NON DÉPLOYÉ ; dernière production observée13nov :1805eceb5763e8e59d621924a0a8ab252a337ccc.
+- Dernière santé13nov : Python3.11.2/schema0029, cinqPIDM1, live/ready200,
+  quatreheartbeats frais/PIDconcordants,4DL historiques/0jobrunning ; aucun accès distant ce14nov.
+- Candidat2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1 ; CI43455963407 :6jobs verts
+  dont release-artifact+roundtrip ; bundles M1 et hotfix revérifiés localement121fichiers chacun.
+- Lifecycle7/7 ÉPUISÉ ; sept échecs conservés, aucun essai8 ni production autorisé ce14nov.
+- Essai7 : préflight/refus agent/refus artefactPASS ; stop5/start4/stop4/start4/stop4,
+  aucun scheduler/ingress ; dernier état conservé CT203arrêté/sélecteursM1/rollback_required.
+- Cause initiale INCONNUE : après soumission quatrième start, avant scheduler ;
+  observation sérialisée ou preuve parallèle non distinguées. Erreurs activation/repli perdues.
+- Défauts certains : masquage agent/PVE, exitcodes perdus, stderr non drainé,
+  bornage fragment seulement, nettoyage susceptible de remplacer la première erreur.
+- Correctif privé5e25b359a7b04029f93f95163da3164bf5c8d8f0, worktree
+  /private/tmp/imtegrale-competences-deployer ; étape/rôle/composant/codes avant/aprèscleanup,
+  premières erreurs activation/repli/nettoyage conservées, transport borné/stdoutvalidé/stderrécarté.
+- Reçu exige ingress réussi et cible liée à deploy/rollback/recover ; aucun contrôle assoupli.
+- 116tests+9sous-tests locauxPASS ; reviewer VERDICT: PASS SOURCE+PLAN seulement.
+- Payloadv10/26modules horsM2, local/noninstallé ; transportLinux/livraison/retourM1 NON QUALIFIÉS.
+- Preuves originales inchangées ; analyse/plan/tests/digests dans Operations-Private/
+  competences-hotfix-20261113/delivery/diagnostics-20261114/ ; REPORT.md actualisé/ancien conservé.
+- Backups PG/LXC/restauration0029 antérieurs valides ;28fichiers identiques lors dernièrelecture.
+- Compte1updated depuisdump/notes0 : dump frais ET restauration isolée requis avant activation.
+- Budgetbackup2/3 inchangé ; CAtrust/seal prod absents ; aucun runtime/code/lien prod modifié.
+- Aucun SSH/PCT/bootCT203/Actions ce14nov ; derniers constats13nov Actionsfalse/CT203stoppé.
+- Aucune sync posthotfix ; ENT130S6/A/5 et61ECTS NON VÉRIFIÉS ; dernière UI antérieure56.
+- Phase2produit7c8b5f1 et étude57c84d3 séparés/non déployés/inchangés ; étude4tests/STUDYPASS.
+- Modèle5jours : hotfix58/7c86 nonconformes24h ; full24=102/coordonnée90.
+- +28appels fraîcheur/manuels puis+4PASS ;12économisés conditionnels vsfull24,
+  aucun gain réseauprod mesuré ni économie à qualité égale en panne revendiqués.
 
 ## Pièges & Invariants
-- Zéro migration/TAF0030/modeworker/admission/transaction préparée modifié en production.
-- W17 reste3/3 ; CI3/3 et Linuxcomposants3/3 non réinitialisés ; M1→M2 concurrent préservé.
-- Aucunmainpush/forcepush/secret/Parcoursprivé/archive originale ; phase2 excluehotfix.
+- Zéro migration/TAF0030/modeworker/admission/transaction préparée modifié ; M1→M2 préservé.
+- W17reste3/3 ; CI3/3 et Linuxcomposants3/3 nonréinitialisés ; aucunpush/main/force/secret.
+- Aucun accès Parcours privé/archive originale ; prod saine ne certifie jamais le rollback.
 
 ## Prochain Jalon
-- Blocage : qualification livraisonETrollback7 échouée et budget épuisé ; aucun replay/recovery.
-- Nouvel essai nécessite autorisation explicite ; d’abord qualifier diagnostic/transport bornés,
-  identifier l’erreur masquée, corriger puis requalifier ; aucune activation avant preuvePASS.
+- Contrôle transport réel préparé : bootCT203 nécessaire, cinq unités bloquées horsligne,
+  petits programmes factices viaPCT, aucun agenttransaction ; périmètre présenté avant autorisation.
+- Essai8 seulement après autorisation budgétaire explicite, transport/préflightPASS et revue.
+- Plan borné25min livraisonETrollback ; arrêt à première erreur, récupération M1 si compatibilité
+  démontrée sinon confinement/UNKNOWN/CTstoppé ; aucun assouplissement ni compteur remis à zéro.
