@@ -1,39 +1,38 @@
 # État projet — 13 novembre 2026
 
 ## État actuel & Commits certifiés
-- Branche `codex/w1-general-worker` ; base `9fd84a8`, correctif cache `9b91e34`.
-- Jalon courant : recentrage ENT130 sur les champs COMPETENCES réels.
-- Lecture CUA de la réponse resultat_ue : ENT130, intitulé entreprise S6,
-  semestre « Semestre 2 », grade null, grade_calcule A, crédits 5.00 / 5.00.
-- Le parseur initial lit correctement cette ligne : S6, A, 5 ECTS.
-- UI live avant/après sync : métadonnées 16 octobre, ENT130 sans semestre,
-  grade calculé PASS, ECTS absents ; total 56 au lieu des 61 COMPETENCES.
-- Défaut reproduit : le gateway initial ignore COMPETENCES avec un cache de
-  28 jours ; le correctif force sa relecture pour owner/admin, quotas maintenus.
-- Retrait du support spéculatif des UE sans semestre ajouté au premier correctif.
-- Qualification locale : 115 tests PASS (sync_control, leaderboard, imt_parser,
-  pass_access, property_contracts, integrations) et Ruff OK.
-- Test HTTP : grade_calcule A prioritaire malgré grade null pour ENT130.
-- Test API → job → dashboard : cache 28 jours, 18 UE, ENT130 S6/A/5ECTS,
-  total 56 → 61, S6 38ECTS, aucune UE sans crédits officiels après import.
-- Qualification SQLite jetable, réseau externe bloqué ; aucun service temporaire.
-- Aucun déploiement du correctif : les résultats live restent incorrects.
-- Travaux antérieurs : W5 `57432f0`, W3 `464e9fc` ; cycle Linux réel non certifié.
+- Correctif initial : a3af29c0f855ffdb127f4c8acb4e4922ad66ccd7,
+  branche codex/w1-general-worker ; non déployé.
+- Production observée : source 1805eceb5763e8e59d621924a0a8ab252a337ccc,
+  Python 3.11.2, Alembic 0029 ; live/ready HTTP200 version 4.8.0.
+- Cinq services historiques actifs ; quatre heartbeats frais.
+- Alerte conservée : quatre calendar dead letters ; aucun job running observé.
+- Candidat ciblé : a2059639f221e75ba3a2d5923ed7d1f6cd0947bc, base production.
+- Branche dédiée codex/competences-production-hotfix ; audit final local PASS.
+- Seul changement runtime : relecture COMPETENCES owner/admin ; TTL automatique
+  et quotas inchangés ; aucune dépendance, migration ou bascule worker.
+- Test ENT130 échoue sur base puis passe : S6/A/5ECTS, total56→61.
+- 112 tests ciblés et 1185 tests complets PASS (51 warnings SQLite), Ruff OK.
+- Audit indépendant : source locale PASS ; livraison REJECT faute de preuves.
+- Wheel local préparé ; ce n'est pas le bundle CI déployable exigé.
+- Aucune mutation production, sauvegarde nouvelle, sync réelle ou rollback exécuté.
 
 ## Pièges & Invariants
-- COMPETENCES fait foi : Semestre 2 → S6 ; ne pas déduire ENT130 → S7.
-- grade peut être null : utiliser grade_calcule pour le résultat officiel.
-- Une sync explicite doit relire COMPETENCES même si PASS n'a pas changé.
-- La sync automatique conserve son TTL ; quotas et cooldowns restent applicables.
-- Le test conserve la ligne académique ENT130 sans identité ni identifiants
-  étudiant ; titres et grades des autres UE sont synthétiques.
-- La réponse actuelle ENT130 a un semestre : ne pas confondre défaut de cache
-  et défaut de parsing, ni prétendre qu'un commit local est déjà déployé.
-- Sync garde ses credentials isolés ; général et anciens consommateurs exclusifs.
-- TAF exige Alembic0030 ; migration/rollback réels restent à établir.
-- Aucun push direct main/force-push ; ne jamais publier de secrets/contenu privé.
+- Ne pas livrer toute la branche W1 : TAF/0030 et autres travaux hors périmètre.
+- Parseur M1 compatible : grade null utilise grade_calcule ; Semestre2→S6.
+- Seul bundle admis : release-artifact puis release-artifact-roundtrip du SHA exact.
+- Déployeur installé scellé sur un ancien candidat M2, pas sur ce hotfix M1.
+- Adaptateur concurrent désormais présent mais fixe M1→M2 ; ne pas l'écraser
+  ni prétendre que l'ancien constat « adaptateur absent » reste actuel.
+- Ne pas contourner le scellé par des changements manuels de liens/runtime.
+- ENT130/61 ECTS seulement prouvés synthétiquement, effet réel non vérifié.
+- Aucun accès Parcours privé/archive originale ; aucun push ni service synthétique.
+- W17 : 27463903bdcadaa1b3b45ab7b0ce3d6f929ae0f8, run43080391564,
+  budget3/3 consommé ; non rejoué, Actions non modifié.
 
 ## Prochain Jalon
-1. Passer le correctif audité dans la procédure de release habituelle, puis vérifier
-   live ENT130 S6/A/5ECTS et total61 après sync ; backend live non modifié ici.
-2. Reprendre W5/W4 : qualification Linux jetable avant toute bascule du worker.
+1. Obtenir une voie existante vérifiée pour le SHA du hotfix M1 et son rollback,
+   puis son bundle CI exact ; sauvegardes vérifiées avant activation.
+2. Déployer sans migration ni mode worker ; sync normale puis ENT130/total61 réels.
+3. Ensuite W18 : anciens appelants/parser, mappings déployés et autorités/HA
+   restent à prouver ; W17 ne certifie pas la production.
