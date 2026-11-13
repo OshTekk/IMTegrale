@@ -58,27 +58,39 @@ def test_manual_sync_recovers_official_metadata_for_new_ue(
     def notes(pass_client, _username, _password):
         nonlocal calls
         calls += 1
+        # Anonymous catalog fixture: 17 cached UE / 56 ECTS before ENT130 appears.
+        # Grades on the other UE are synthetic and carry no student identity.
+        catalog = [
+            ("APSA110", 1, 1), ("DDRS110", 1, 1), ("ENT110", 1, 3),
+            ("ESH110", 1, 4), ("LCI110", 1, 1), ("MGP110", 1, 2),
+            ("SIT130", 1, 4), ("SIT140", 1, 3), ("SIT150", 1, 4),
+            ("APSA120", 2, 1), ("DDRS120", 2, 1), ("ELP110", 2, 6),
+            ("ENT120", 2, 6), ("INF110", 2, 6), ("LCI120", 2, 1),
+            ("MTS110", 2, 6), ("RES110", 2, 6),
+        ]
         rows = [
             {
-                "nom": "Outils mathématiques S5",
-                "semestre": "Semestre 1",
+                "nom": f"UE synthétique {code} S{semester + 4}",
+                "semestre": f"Semestre {semester}",
                 "valide": "Validé",
-                "code": "FIP-SIT130-BR-2025",
+                "code": f"FIP-{code}-BR-{2024 + semester}",
                 "grade_calcule": "B",
-                "credit_calcule": 4,
-                "credit_presente": 4,
+                "credit_calcule": credits,
+                "credit_presente": credits,
             }
+            for code, semester, credits in catalog
         ]
         if calls > 1 and pass_client.include_competencies_on_fetch:
             rows.append(
                 {
-                    "nom": "Troisième période en entreprise",
-                    "semestre": None,
+                    "nom": "Troisième période en entreprise S6",
+                    "semestre": "Semestre 2",
                     "valide": "Validé",
                     "code": "FIP-ENT130-BR-2026",
-                    "grade_calcule": "B",
-                    "credit_calcule": 6,
-                    "credit_presente": 6,
+                    "grade": None,
+                    "grade_calcule": "A",
+                    "credit_calcule": "5.00",
+                    "credit_presente": "5.00",
                 }
             )
         pass_client.last_competency_ues = (
@@ -90,22 +102,32 @@ def test_manual_sync_recovers_official_metadata_for_new_ue(
 
     monkeypatch.setattr(ImtPassClient, "fetch_entries", notes)
     account_id = login_owner(client, "metadata-recovery@example.test")
-    before = next(ue for ue in client.get("/api/v1/dashboard").json()["ues"] if ue["code"] == "ENT130")
+    before_dashboard = client.get("/api/v1/dashboard").json()
+    before = next(ue for ue in before_dashboard["ues"] if ue["code"] == "ENT130")
     assert before["credits_ects"] is None
     assert before["grade_source"] == "pass_calculated"
+    assert before_dashboard["summary"]["validated_credits"] == 56
+    with SessionLocal() as db:
+        account = db.get(Account, account_id)
+        account.ue_metadata_refreshed_at = datetime.now(UTC) - timedelta(days=28)
+        db.commit()
     clear_cooldown(account_id)
     accepted = client.post("/api/v1/sync", json={}, headers=csrf_headers(client))
     assert accepted.status_code == 202
     assert process_one("sync", sync_runtime=pass_session_runtime) is True
     dashboard = client.get("/api/v1/dashboard").json()
     ue = next(ue for ue in dashboard["ues"] if ue["code"] == "ENT130")
-    assert ue["title"] == "Troisième période en entreprise"
+    assert ue["title"] == "Troisième période en entreprise S6"
     assert ue["official_code"] == "FIP-ENT130-BR-2026"
-    assert ue["grade"] == "B"
+    assert ue["grade"] == "A"
     assert ue["grade_source"] == "competences"
-    assert ue["credits_ects"] == ue["earned_credits_ects"] == 6
+    assert ue["credits_ects"] == ue["earned_credits_ects"] == 5
     assert ue["metadata_refreshed_at"] is not None
-    assert ue["semester"] is None  # Do not invent an academic semester.
+    assert ue["semester"] == "S6"
+    assert len(dashboard["ues"]) == 18
+    assert dashboard["summary"]["validated_credits"] == 61
+    assert dashboard["summary"]["missing_ects_count"] == 0
+    assert sum(item["credits_ects"] for item in dashboard["ues"] if item["semester"] == "S6") == 38
     with SessionLocal() as db:
         assert db.get(SyncRequest, accepted.json()["request_id"]).status == "succeeded"
 

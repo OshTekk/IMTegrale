@@ -170,7 +170,17 @@ def test_competencies_api_uses_csrf_bearer_and_current_student_only(monkeypatch)
                     "grade_calcule": "E",
                     "credit_calcule": "4.00",
                     "credit_presente": "4.00",
-                }
+                },
+                {
+                    "nom": "Troisième période en entreprise S6",
+                    "semestre": "Semestre 2",
+                    "valide": "Validé",
+                    "code": "FIP-ENT130-BR-2026",
+                    "grade": None,
+                    "grade_calcule": "A",
+                    "credit_calcule": "5.00",
+                    "credit_presente": "5.00",
+                },
             ]
         },
         url=results_url,
@@ -214,6 +224,13 @@ def test_competencies_api_uses_csrf_bearer_and_current_student_only(monkeypatch)
     assert entries[0].ue_code == "SIT130"
     assert entries[0].semester == "S5"
     assert entries[0].grade == "E"
+    assert len(entries) == 2
+    assert entries[1].ue_code == "ENT130"
+    assert entries[1].title == "Troisième période en entreprise S6"
+    assert entries[1].source_semester == "Semestre 2"
+    assert entries[1].semester == "S6"
+    assert entries[1].grade == "A"  # grade_calcule is official even when grade is null.
+    assert entries[1].credits_ects == entries[1].earned_credits_ects == 5
     assert posts[0][0] == COMPETENCIES_LOGIN_URL
     assert posts[0][1] == ()
     assert posts[0][2]["headers"]["X-XSRF-TOKEN"] == "opaque|csrf-token-1234567890"

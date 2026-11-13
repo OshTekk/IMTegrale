@@ -110,46 +110,6 @@ def test_competencies_parser_rejects_source_and_title_semester_mismatch() -> Non
         )
 
 
-@pytest.mark.parametrize("semester", [None, "", "   "])
-def test_competencies_parser_keeps_complete_official_ue_without_semester(semester) -> None:
-    entries = parse_competency_api_payload(
-        {
-            "data": [
-                {
-                    "nom": "Troisième période en entreprise",
-                    "semestre": semester,
-                    "valide": "Validé",
-                    "code": "FIP-ENT130-BR-2026",
-                    "grade_calcule": "B",
-                    "credit_calcule": "6.00",
-                    "credit_presente": "6.00",
-                }
-            ]
-        }
-    )
-    assert len(entries) == 1
-    assert entries[0].ue_code == "ENT130"
-    assert entries[0].grade == "B"
-    assert entries[0].credits_ects == entries[0].earned_credits_ects == 6
-    assert entries[0].semester is None
-
-
-@pytest.mark.parametrize("missing_field", ["nom", "code"])
-def test_competencies_parser_rejects_incomplete_result_without_semester(missing_field) -> None:
-    row = {
-        "semestre": None,
-        "valide": "Validé",
-        "nom": "Troisième période en entreprise",
-        "code": "FIP-ENT130-BR-2026",
-        "grade_calcule": "B",
-        "credit_calcule": 6,
-        "credit_presente": 6,
-    }
-    del row[missing_field]
-    with pytest.raises(ImtFetchError, match="incomplète"):
-        parse_competency_api_payload({"data": [row]})
-
-
 def test_competencies_parser_rejects_conflicting_duplicate_codes() -> None:
     with pytest.raises(ImtFetchError, match="contradictoires"):
         parse_competency_api_payload(

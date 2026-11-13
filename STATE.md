@@ -1,36 +1,39 @@
 # État projet — 13 novembre 2026
 
 ## État actuel & Commits certifiés
-- Branche de travail : `codex/w1-general-worker`, base `9fd84a8` (16 octobre).
-- Jalon ENT130 : correctif local du rafraîchissement COMPETENCES ; commit associé à ce STATE.
-- Sync explicite owner/admin : relit grades et ECTS malgré le cache de 30 jours.
-- Import : conserve les UE officielles complètes sans semestre ; rejette les résultats
-  incomplets et continue à ignorer les lignes vides et statuts hors périmètre.
-- Preuves locales : 79 tests réussis sur test_sync_control, test_leaderboard,
-  test_imt_parser, test_pass_access, test_property_contracts ; Ruff et diff --check OK.
-- Reproduction initiale : 5 échecs ciblés avant correction ; audit reviewer final PASS.
-- Qualification synthétique : API /sync → job → dashboard, grade officiel B
-  prioritaire sur PASS A, ECTS acquis/alloués récupérés, statut succeeded.
-- SQLite jetable et réseau externe interdit ; aucun runner/service temporaire activé.
-- Aucun déploiement ni contrôle du payload COMPETENCES réel du compte utilisateur.
-- Travaux antérieurs : W5 local `57432f0` (24 octobre), W3 `464e9fc` ;
-  templates systemd/tmpfiles et isolation préparés, cycle Linux réel non certifié.
-- GitHub et état distant non revérifiés ; checkout local ≠ état déployé.
+- Branche `codex/w1-general-worker` ; base `9fd84a8`, correctif cache `9b91e34`.
+- Jalon courant : recentrage ENT130 sur les champs COMPETENCES réels.
+- Lecture CUA de la réponse resultat_ue : ENT130, intitulé entreprise S6,
+  semestre « Semestre 2 », grade null, grade_calcule A, crédits 5.00 / 5.00.
+- Le parseur initial lit correctement cette ligne : S6, A, 5 ECTS.
+- UI live avant/après sync : métadonnées 16 octobre, ENT130 sans semestre,
+  grade calculé PASS, ECTS absents ; total 56 au lieu des 61 COMPETENCES.
+- Défaut reproduit : le gateway initial ignore COMPETENCES avec un cache de
+  28 jours ; le correctif force sa relecture pour owner/admin, quotas maintenus.
+- Retrait du support spéculatif des UE sans semestre ajouté au premier correctif.
+- Qualification locale : 115 tests PASS (sync_control, leaderboard, imt_parser,
+  pass_access, property_contracts, integrations) et Ruff OK.
+- Test HTTP : grade_calcule A prioritaire malgré grade null pour ENT130.
+- Test API → job → dashboard : cache 28 jours, 18 UE, ENT130 S6/A/5ECTS,
+  total 56 → 61, S6 38ECTS, aucune UE sans crédits officiels après import.
+- Qualification SQLite jetable, réseau externe bloqué ; aucun service temporaire.
+- Aucun déploiement du correctif : les résultats live restent incorrects.
+- Travaux antérieurs : W5 `57432f0`, W3 `464e9fc` ; cycle Linux réel non certifié.
 
 ## Pièges & Invariants
-- Le cache COMPETENCES ne doit pas empêcher une synchronisation explicite ;
-  la sync automatique garde son TTL et les quotas/cooldowns restent applicables.
-- Ne pas inventer semestre, grade ou ECTS depuis le code/les notes PASS.
-- Les valeurs des fixtures ENT130 sont synthétiques, pas les données du compte réel.
-- Une ligne officielle partielle doit échouer explicitement, pas disparaître.
-- Sync conserve identité et credentials isolés du worker général ; général et
-  anciens consommateurs doivent être mutuellement exclusifs.
-- TAF exige Alembic 0030 ; migration/rollback réels restent à établir.
-- Un rollback applicatif ne restaure pas la base ; aucun push direct main/force-push.
-- Ne jamais publier de contenu privé ; restaurer tout service de test désactivé.
+- COMPETENCES fait foi : Semestre 2 → S6 ; ne pas déduire ENT130 → S7.
+- grade peut être null : utiliser grade_calcule pour le résultat officiel.
+- Une sync explicite doit relire COMPETENCES même si PASS n'a pas changé.
+- La sync automatique conserve son TTL ; quotas et cooldowns restent applicables.
+- Le test conserve la ligne académique ENT130 sans identité ni identifiants
+  étudiant ; titres et grades des autres UE sont synthétiques.
+- La réponse actuelle ENT130 a un semestre : ne pas confondre défaut de cache
+  et défaut de parsing, ni prétendre qu'un commit local est déjà déployé.
+- Sync garde ses credentials isolés ; général et anciens consommateurs exclusifs.
+- TAF exige Alembic0030 ; migration/rollback réels restent à établir.
+- Aucun push direct main/force-push ; ne jamais publier de secrets/contenu privé.
 
 ## Prochain Jalon
-1. Déployer le correctif par la procédure habituelle puis vérifier ENT130 après sync
-   sur le compte réel ; examiner le payload source si une donnée reste absente.
-2. Reprendre W5/W4 : qualifier templates Linux jetables, credentials, isolation,
-   arrêt/reprise, limites/OOM, runtime/schéma/santé/rollback avant toute bascule.
+1. Passer le correctif audité dans la procédure de release habituelle, puis vérifier
+   live ENT130 S6/A/5ECTS et total61 après sync ; backend live non modifié ici.
+2. Reprendre W5/W4 : qualification Linux jetable avant toute bascule du worker.
