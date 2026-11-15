@@ -2,43 +2,42 @@
 
 ## État actuel & Commits certifiés
 - Hotfix NON DÉPLOYÉ ; dernière production observée13nov :1805eceb5763e8e59d621924a0a8ab252a337ccc.
-- Dernière santé13nov Python3.11.2/schema0029/cinqPIDM1/live-ready200/quatrebeats ; aucun accès prod depuis.
-- Candidat2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1 ; CI43455963407 sixjobs verts dont release-artifact+roundtrip ; bundles M1/hotfix vérifiés localement121fichiers chacun14nov.
-- Livraison lifecycle7/7 ÉPUISÉ, sept échecs conservés ; cause7 toujours inconnue,
-  activation et repliM1 masqués ; aucun rollback opérationnel certifié.
-- Diagnostic privé5e25b35 : étape/rôle/composant/exitcodes/erreurs primaire-repli-cleanup préservés.
-- Nouveau contrôle PCT : extension3/3 consommée, deuxéchecs puis SUCCÈS réel3 ; aucun quatrième.
-- EssaiPCT1 b946d20 : manifesteexit1/importosmanquant avantcontrollerstart ; défaut corrigé,
-  scriptgénéré réellement exécuté dans tests. Certification indépendante6ee1751 : contrôleurjamaiscréé,
-  CTarrêté/démonté/21éléments intacts ; ajoutpreuveSHA sans effacer échec ni halt historique.
-- EssaiPCT2 76c2bce : observation_invalid/condition_not_observed web, codecommande0,
-  Conditionsunprintable ; arrêtavantfixtures, nettoyageindépendantPASS/Actionsfalse.
-- EssaiPCT3 codequalifié8bea700e60a5a930bf69bb0f9ef0a69395d64644,
-  /private/tmp/imtegrale-competences-deployer : conditionsD-Bustypéesexactes etfalse attestées,
-  cinqunitésinactive/PID0/ControlPID0/cgroupsvides/proc contrôlés AVANT chaque fixture.
-- Septfixtures réelles PASS : succès,commandefactice23/paquet20,exit23sanspaquet,
-  JSONinvalide,timeout,interruptionSIGTERM Popenoriginal(-15),bornagestderr.
-- Aucunrésidufactice ; primaire/repliSIMULÉ distincts transmis ; aucunagent/appsync/SQL appelé.
-- Toutescommandes préalables locales/hôte journalisées bornées/expurgées ; launcherfencéavantcleanup.
-- 120tests locaux PASS ; auditspréparatoiresPASS puis reviewer FINALPASS sur preuves PCT réelles
-  etplan ; ceci NE QUALIFIE PAS livraison/rollback/app-runtime/readiness après transition.
-- Nettoyage3 indépendant PASS : CT203arrêté/démonté,5dropins retirés,21entréesprotégéesinchangées,
-  liensM1/transactionrollback_required conservés,barrièrepilotefermée/timerinactif ; Actionsfalse.
-- Preuvesprivées : Operations-Private/competences-hotfix-20261113/delivery/pct-extension-20261115/ ;
-  ledger3entrées, anciencontrôle15nov séparé, livraison7hashinchangé ; REPORT.md actualisé/historiquesgardés.
-- Backups PG/LXC/restauration0029 antérieurs ; dump FRAIS+restauration isolée requis avant activation.
-- Backup2/3 inchangé ; aucun runtime/code/lien/schema/modeworker/admission/transaction préparée prod modifié.
-- ENT130S6/A/5 et61ECTS NON VÉRIFIÉS ; aucune sync posthotfix, dernière UI antérieure56.
-- Phase2produit7c8b5f1 etétude57c84d3 séparés/non déployés ;12appelséconomisés restent simulés,
-  aucun gain réseauproduction mesuré. W18 reste distinct/incomplet.
+- Aucun accèsprod cette opération ; santé actuelle, ENT130S6/A/5 et61ECTS NON VÉRIFIÉS.
+- Candidat2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1 ; CI43455963407 relue sixjobs success,
+  dont artifact+roundtrip ; source2ccc dans manifeste, workflow0e67b329 distinct ; bundles121fichiersPASS.
+- Budget livraison AUTORISÉ8, sept échecs conservés, essai8 NON RÉSERVÉ ; aucun9.
+- Causehistorique7 inconnue ; diagnostics privés5e25b35 et PCTqualifié8bea700 inchangés.
+- PCTextension3/3 ÉPUISÉ : deuxéchecs puis succès3/septfixtures ; aucune nouvelle fixture.
+- Lotpréparation ea3d08f, worktree /private/tmp/imtegrale-competences-deployer,
+  empreinte aec9f454d0d77c29696bd06de596d161ec49b6e8e21b80242aebc05596c19310 ; audit sourcePASS.
+- 179tests+4sous-tests locaux avant exécution ; ceci ne certifie pas le lifecycle.
+- PréparationCT203 réelle ÉCHOUÉE avant essai8 : prepare.inactive_controller exit20,
+  preflight/retained_m1 RuntimeError/internal_error, sansframe ; cause précise UNKNOWN.
+- Stagingtransféré ; aucun nouveaucontrôleur installé, aucun recover invoqué, aucune livraison.
+- Incident SYNTHÉTIQUE : transactionrollback_required/ciblehotfix, propriétaireancienmort,
+  sélecteursM1 ; aucune récupération ni rollback qualifiés. Aucun incidentprod correspondant établi.
+- Confinement indépendantPASS : CT203arrêté/démonté, contrôleurterminal/fencé, timerinactif,
+  21entrées protégées inchangées, préfixeseptpréservé ; Actionsenabledfalse vérifié indépendamment.
+- profiles_verifiedfalse : reçu séparé des profils nonproduit, ne pas les déclarer certifiés.
+- Correctif LOCAL8f740f9 : retained_native/unit+role/jobs/processes, codespostconditionsfixes,
+  critèresinchangés ; NON EXÉCUTÉ surCT203. 181tests+4sous-tests PASS, reviewerPASS
+  sur correction/confinementdisponible/plan seulement ; exécutionpréparation resteFAIL.
+- Preuves : Operations-Private/competences-hotfix-20261113/delivery/eighth-20261115/,
+  PREFLIGHT-RESULT.md + final-proof-digests.json ; onzeempreintes historiques revérifiées.
+- REPORT.md actualisé, sauvegardehistorique conservée ; aucune preuve/compteur supprimé.
+- Backups PG/LXC/restauration0029 antérieurs ; dumpFRAIS+restaurationisolée requis avantprod.
+- Backup2/3inchangé ; aucun runtime/code/lien/schema/modeworker/admission/prepared modifié enprod.
+- Phase2produit7c8b5f1 etétude57c84d3 séparés/non déployés ;12appelséconomisés SIMULÉS,
+  aucun gain réseauproduction mesuré. W18distinct/incomplet ; travauxM1→M2préservés.
 
 ## Pièges & Invariants
-- W17reste3/3 ; CI3/3 et Linuxcomposants3/3 inchangés ; PCTdistinct ne remet aucunbudget à zéro.
-- Travaux concurrents M1→M2 préservés ; aucunpush/main/force/secret/Parcoursprivé/archiveoriginale.
-- Succès de fixtures PCT ne prouve ni santé applicative ni rollback ; historiquehalt conservé.
+- W17reste3/3 ; CI3/3 et Linuxcomposants3/3 inchangés ; aucune remiseàzéro des budgets.
+- PASS du plan/source/PCT/confinement ne qualifie pas livraisonETrollback ni santéM1 aprèsretour.
+- Aucunpushmain/force/secret/Parcoursprivé/archiveoriginale ; premièreerreur conservée.
 
 ## Prochain Jalon
-- Arrêt au succès PCT3 : aucun essai8 ni déploiement autorisé ; aucun replay/recovery implicite.
-- Essai8 nécessiterait autorisation budgétaire explicite, artefact-déployeur figé/testé/audité,
-  préflightcompletfrais et compatibilitéM1 séparée ; récupérationpending7 via mécanisme scellé DANS8,
-  puis preuvesM1 fraîches avant livraisonETrollback hotfix, borne25min/arrêtpremièreerreur.
+- Conserver CT203arrêté/incidentUNKNOWN ; source8f740f9 différente des lots existants : ne pas les confondre.
+- Nouveau lotdiagnostic figé/audité, profils horsligne séparément, puis établir la précondition M1 exacte.
+- Aucune réservation8 avant récupérationM1 réelle, préflightfrais et reviewerPASS lié aucertificat.
+- Si8livraisonETrollbackPASS : auditfinalPASS, étatprod recontrôlé, dumpfrais/restaurationisolée,
+  puis procédure scellée sansmigration ni basculeworkers ; syncnormale ENT130/61 observée.
