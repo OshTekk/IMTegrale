@@ -1,10 +1,10 @@
 # STATE — 17 novembre 2026
 ## Objectif
 Livrer 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1, puis observer ENT130 S6/A/5 et 61 ECTS par sync normale.
-Production NON DÉPLOYÉE ; aucun accès production le 17 novembre. Dernière observation : M1 le 13 novembre.
+Production NON DÉPLOYÉE. M1 observé le 17 novembre en lecture seule, cinq processus et quatre heartbeats sains, mTLS live/ready 200 (4.8.0).
 
 ## État et preuves
-- Base M1 : 1805eceb5763e8e59d621924a0a8ab252a337ccc ; runtime système 3.11.2, schéma 0029 (dernière observation).
+- Base M1 : 1805eceb5763e8e59d621924a0a8ab252a337ccc ; runtime système 3.11.2 et schéma 0029 vérifiés.
 - CI 43455963407 relue le 17 : six jobs success, artifact et roundtrip ; bundles 121 fichiers revérifiés.
 - Livraison CT203 : essai 9 unique qualifié livraison ET rollback ; registre success, budget 9/9, huit essais préservés.
 - PCT 3/3 épuisé ; W17 3/3, CI 3/3 et Linux composants 3/3 inchangés. Aucun budget remis à zéro.
@@ -16,8 +16,6 @@ Production NON DÉPLOYÉE ; aucun accès production le 17 novembre. Dernière ob
 - Quatre caches réparés depuis l'archive exacte ; état synthétique complete:m1, candidat inactif.
 - Recette privée 166a65d06e56965ce0ac9c1efd3bed00dcdb2ef8 : journal six objets, anciens inodes conservés.
 - Capsule a8d5d2d195b7974200127237be1831c586be263564a2e9582ba3ea90c9f669c9 : 657 tests +33 sous-tests, audit SOURCE PASS.
-- Maintenance et contrôle indépendant réellement PASS ; six anciens inodes conservés, audit indépendant PASS.
-- Snapshot RO 7319599 réellement PASS : 21 entrées, archive exacte 9964 fichiers ; audit indépendant PASS.
 - Sceau synthétique 5571dab4, état f0052bf1, arbre Python 612ca8af ; M1 et protections inchangés hors liaison prévue.
 - Capsule R8 ffc585e5 / commit f8d721b1451db5692b813d734e9d4758b75b58d2 : 693 tests +33 sous-tests, audit source PASS.
 - Préparation et préflight frais R8 réellement PASS, audits indépendants PASS ; certificat f707aff2 avant réserve8.
@@ -41,4 +39,6 @@ Production NON DÉPLOYÉE ; aucun accès production le 17 novembre. Dernière ob
 
 ## Prochain jalon
 - Préparation locale dump/restauration liée aux reçus9, scripts et 10 tests PASS ; budget 2/3.
-- Avec autorisation distincte : état production frais, dump chiffré et restauration isolée validée ; ensuite seulement activation et sync ENT130/61.
+- Opération prod arrêtée AVANT dump : isolement réseau CT203 non démontré (vmbr0 partagé avec CT105, aucune règle dédiée observée).
+- Reviewer PASS du constat d’arrêt. CT203 arrêté/démonté, Actions false, livraison 9/9, sauvegarde 2/3. Preuves production-trial9-20261117/RESULTAT.md.
+- Reprise après preuve d’isolement de CT203 : dump frais, restauration isolée et revue réelle avant activation. ENT130/61 sans mesure.
