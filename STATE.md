@@ -1,7 +1,7 @@
 # STATE — 17 novembre 2026
 ## Objectif
 Livrer 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1, puis observer ENT130 S6/A/5 et 61 ECTS par sync normale.
-Production NON DÉPLOYÉE. M1 observé le 17 novembre en lecture seule, cinq processus et quatre heartbeats sains, mTLS live/ready 200 (4.8.0).
+Production NON DÉPLOYÉE. M1 actif après refus de la préparation à froid le 17 novembre. Cinq processus préservés, quatre heartbeats ok, mTLS live/ready 200 (4.8.0).
 
 ## État et preuves
 - Base M1 : 1805eceb5763e8e59d621924a0a8ab252a337ccc ; runtime système 3.11.2 et schéma 0029 vérifiés.
@@ -13,9 +13,7 @@ Production NON DÉPLOYÉE. M1 observé le 17 novembre en lecture seule, cinq pro
 - Préflight R7 REFUSÉ preflight.inspect/python_tree_changed, exit20 AVANT réserve 8 ; refus conservé.
 - Inspection froide R2 / 76f09f03 réelle : 9964 fichiers, zéro ajout/manque, quatre pyc seuls changés (contenu/GID).
 - Mécanisme reproduit localement : -I ignore PYTHONDONTWRITEBYTECODE ; -B/post-inspect 5becebca ; cause réelle des caches inconnue.
-- Quatre caches réparés depuis l'archive exacte ; état synthétique complete:m1, candidat inactif.
 - Recette privée 166a65d06e56965ce0ac9c1efd3bed00dcdb2ef8 : journal six objets, anciens inodes conservés.
-- Capsule a8d5d2d195b7974200127237be1831c586be263564a2e9582ba3ea90c9f669c9 : 657 tests +33 sous-tests, audit SOURCE PASS.
 - Sceau synthétique 5571dab4, état f0052bf1, arbre Python 612ca8af ; M1 et protections inchangés hors liaison prévue.
 - Capsule R8 ffc585e5 / commit f8d721b1451db5692b813d734e9d4758b75b58d2 : 693 tests +33 sous-tests, audit source PASS.
 - Préparation et préflight frais R8 réellement PASS, audits indépendants PASS ; certificat f707aff2 avant réserve8.
@@ -35,10 +33,11 @@ Production NON DÉPLOYÉE. M1 observé le 17 novembre en lecture seule, cinq pro
 - Aucune migration, bascule de workers, réouverture d'admission ou résolution PG préparée.
 - PASS source/diagnostic/maintenance ne qualifie jamais une exécution applicative.
 - Après interruption : arrêt/démontage indépendants et Actions enabled=false ; UNKNOWN impose confinement.
-- Dump frais et restauration isolée obligatoires avant production ; budget sauvegarde/restauration inchangé à 2/3.
+- Dump frais et restauration isolée obligatoires avant production ; budget sauvegarde/restauration consommé avec succès à 3/3.
 
 ## Prochain jalon
-- Préparation locale dump/restauration liée aux reçus9, scripts et 10 tests PASS ; budget 2/3.
-- Opération prod arrêtée AVANT dump : isolement réseau CT203 non démontré (vmbr0 partagé avec CT105, aucune règle dédiée observée).
-- Reviewer PASS du constat d’arrêt. CT203 arrêté/démonté, Actions false, livraison 9/9, sauvegarde 2/3. Preuves production-trial9-20261117/RESULTAT.md.
-- Reprise après preuve d’isolement de CT203 : dump frais, restauration isolée et revue réelle avant activation. ENT130/61 sans mesure.
+- Restauration hors réseau PASS cycle 3/3, schéma 0029, zéro enveloppe. SHA chiffré commun 21d5f6d3, données temporaires retirées, audit réel PASS.
+- Net0 rétabli à l’octet, CT203 arrêté/démonté, Actions false et qualification 9/9 inchangée.
+- M1 revalidé, dump frais sans dérive avant préparation. Préparation CT105 REFUSÉE seal_database_scope, alias /var/run/postgresql non normalisé.
+- Artefacts et cinq gardes inactifs présents, aucun sceau/transaction ni activation. Garde check-start retourne 0. Ent130 et ECTS non mesurés.
+- Preuves privées production-trial9-20261117/RESTAURATION-HORS-RESEAU.md. Reprise conditionnée à une préparation scellée auditée et à une preuve de fraîcheur applicable.
