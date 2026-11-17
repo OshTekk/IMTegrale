@@ -1,43 +1,44 @@
-# État projet — 15 novembre 2026
+# STATE — 17 novembre 2026
+## Objectif
+Livrer 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1, puis observer ENT130 S6/A/5 et 61 ECTS par sync normale.
+Production NON DÉPLOYÉE ; aucun accès production le 17 novembre. Dernière observation : M1 le 13 novembre.
 
-## État actuel & Commits certifiés
-- Hotfix NON DÉPLOYÉ ; dernière production observée13nov :1805eceb5763e8e59d621924a0a8ab252a337ccc.
-- Aucun accèsprod cette opération ; santé actuelle, ENT130S6/A/5 et61ECTS NON VÉRIFIÉS.
-- Candidat2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1 ; CI43455963407 relue sixjobs success,
-  dont artifact+roundtrip ; source2ccc dans manifeste, workflow0e67b329 distinct ; bundles121fichiersPASS.
-- Budget livraison AUTORISÉ8, sept échecs conservés, essai8 NON RÉSERVÉ ; aucun9.
-- Causehistorique7 inconnue ; diagnostics privés5e25b35 et PCTqualifié8bea700 inchangés.
-- PCTextension3/3 ÉPUISÉ : deuxéchecs puis succès3/septfixtures ; aucune nouvelle fixture.
-- Lotpréparation ea3d08f, worktree /private/tmp/imtegrale-competences-deployer,
-  empreinte aec9f454d0d77c29696bd06de596d161ec49b6e8e21b80242aebc05596c19310 ; audit sourcePASS.
-- 179tests+4sous-tests locaux avant exécution ; ceci ne certifie pas le lifecycle.
-- PréparationCT203 réelle ÉCHOUÉE avant essai8 : prepare.inactive_controller exit20,
-  preflight/retained_m1 RuntimeError/internal_error, sansframe ; cause précise UNKNOWN.
-- Stagingtransféré ; aucun nouveaucontrôleur installé, aucun recover invoqué, aucune livraison.
-- Incident SYNTHÉTIQUE : transactionrollback_required/ciblehotfix, propriétaireancienmort,
-  sélecteursM1 ; aucune récupération ni rollback qualifiés. Aucun incidentprod correspondant établi.
-- Confinement indépendantPASS : CT203arrêté/démonté, contrôleurterminal/fencé, timerinactif,
-  21entrées protégées inchangées, préfixeseptpréservé ; Actionsenabledfalse vérifié indépendamment.
-- profiles_verifiedfalse : reçu séparé des profils nonproduit, ne pas les déclarer certifiés.
-- Correctif LOCAL8f740f9 : retained_native/unit+role/jobs/processes, codespostconditionsfixes,
-  critèresinchangés ; NON EXÉCUTÉ surCT203. 181tests+4sous-tests PASS, reviewerPASS
-  sur correction/confinementdisponible/plan seulement ; exécutionpréparation resteFAIL.
-- Preuves : Operations-Private/competences-hotfix-20261113/delivery/eighth-20261115/,
-  PREFLIGHT-RESULT.md + final-proof-digests.json ; onzeempreintes historiques revérifiées.
-- REPORT.md actualisé, sauvegardehistorique conservée ; aucune preuve/compteur supprimé.
-- Backups PG/LXC/restauration0029 antérieurs ; dumpFRAIS+restaurationisolée requis avantprod.
-- Backup2/3inchangé ; aucun runtime/code/lien/schema/modeworker/admission/prepared modifié enprod.
-- Phase2produit7c8b5f1 etétude57c84d3 séparés/non déployés ;12appelséconomisés SIMULÉS,
-  aucun gain réseauproduction mesuré. W18distinct/incomplet ; travauxM1→M2préservés.
+## État et preuves
+- Base M1 : 1805eceb5763e8e59d621924a0a8ab252a337ccc ; runtime système 3.11.2, schéma 0029 (dernière observation).
+- CI 43455963407 relue le 17 : six jobs success, artifact et roundtrip ; bundles 121 fichiers revérifiés.
+- Livraison CT203 : essai 9 unique qualifié livraison ET rollback ; registre success, budget 9/9, huit essais préservés.
+- PCT 3/3 épuisé ; W17 3/3, CI 3/3 et Linux composants 3/3 inchangés. Aucun budget remis à zéro.
+- Ancien échec 7 : cause initiale toujours UNKNOWN ; ne pas lui attribuer les nouveaux défauts.
+- TLS renouvelé même autorité/clés da4de14 ; récupération M1 R7 / 42216aa6 et nettoyage réellement PASS, audits PASS.
+- Préflight R7 REFUSÉ preflight.inspect/python_tree_changed, exit20 AVANT réserve 8 ; refus conservé.
+- Inspection froide R2 / 76f09f03 réelle : 9964 fichiers, zéro ajout/manque, quatre pyc seuls changés (contenu/GID).
+- Mécanisme reproduit localement : -I ignore PYTHONDONTWRITEBYTECODE ; -B/post-inspect 5becebca ; cause réelle des caches inconnue.
+- Quatre caches réparés depuis l'archive exacte ; état synthétique complete:m1, candidat inactif.
+- Recette privée 166a65d06e56965ce0ac9c1efd3bed00dcdb2ef8 : journal six objets, anciens inodes conservés.
+- Capsule a8d5d2d195b7974200127237be1831c586be263564a2e9582ba3ea90c9f669c9 : 657 tests +33 sous-tests, audit SOURCE PASS.
+- Maintenance et contrôle indépendant réellement PASS ; six anciens inodes conservés, audit indépendant PASS.
+- Snapshot RO 7319599 réellement PASS : 21 entrées, archive exacte 9964 fichiers ; audit indépendant PASS.
+- Sceau synthétique 5571dab4, état f0052bf1, arbre Python 612ca8af ; M1 et protections inchangés hors liaison prévue.
+- Capsule R8 ffc585e5 / commit f8d721b1451db5692b813d734e9d4758b75b58d2 : 693 tests +33 sous-tests, audit source PASS.
+- Préparation et préflight frais R8 réellement PASS, audits indépendants PASS ; certificat f707aff2 avant réserve8.
+- Essai8 : activation/start_and_prove_group/deadline_expired ; sync et calendar timeout, outbox abandonné.
+- Cause élémentaire UNKNOWN. Dernier prédicat, observation bloquante et budgets restants de l’essai 8 inconnus.
+- Restauration d'échec M1 native complete:m1 ; indépendant PASS, CT arrêté, aucun montage du disque, Actions false.
+- Essai 9 R2 préflight refusé avant réserve : point d’entrée hérité arrêtait M1 ; R3 retire ce chemin, garde délais et contrôles.
+- Preuves privées : competences-hotfix-20261113/REPORT.md et delivery/eighth-20261117-r{7,8} ; tous les refus conservés.
+- Baseline essai 9 d3480fa4 issue du reçu8 ; target historique hotfix lié au boot, sceau et état exact M1.
+- Déployeur 8032795 intègre 1d0a039, preuves 5 services incluant scheduler ; lot R3 4b292493, préflight 84b65337 audit PASS.
+- Phase 2 : 7c8b5f1 / étude 57c84d3 séparés, non déployés ; les 12 appels économisés restent SIMULÉS.
+- 435 tests +4 sous-tests ; réserve9 avant deploy, reçus hotfix ef0619c3 et rollback M1 8a25bed2, santé concordante.
+- Audit final PASS ; CT arrêté/démonté et Actions false indépendants. Preuves privées delivery/ninth-20261117-r3/RESULTAT.md.
 
-## Pièges & Invariants
-- W17reste3/3 ; CI3/3 et Linuxcomposants3/3 inchangés ; aucune remiseàzéro des budgets.
-- PASS du plan/source/PCT/confinement ne qualifie pas livraisonETrollback ni santéM1 aprèsretour.
-- Aucunpushmain/force/secret/Parcoursprivé/archiveoriginale ; premièreerreur conservée.
+## Invariants
+- Aucun push main/force, secret publié, Parcours privé ou archive originale interdite.
+- Aucune migration, bascule de workers, réouverture d'admission ou résolution PG préparée.
+- PASS source/diagnostic/maintenance ne qualifie jamais une exécution applicative.
+- Après interruption : arrêt/démontage indépendants et Actions enabled=false ; UNKNOWN impose confinement.
+- Dump frais et restauration isolée obligatoires avant production ; budget sauvegarde/restauration inchangé à 2/3.
 
-## Prochain Jalon
-- Conserver CT203arrêté/incidentUNKNOWN ; source8f740f9 différente des lots existants : ne pas les confondre.
-- Nouveau lotdiagnostic figé/audité, profils horsligne séparément, puis établir la précondition M1 exacte.
-- Aucune réservation8 avant récupérationM1 réelle, préflightfrais et reviewerPASS lié aucertificat.
-- Si8livraisonETrollbackPASS : auditfinalPASS, étatprod recontrôlé, dumpfrais/restaurationisolée,
-  puis procédure scellée sansmigration ni basculeworkers ; syncnormale ENT130/61 observée.
+## Prochain jalon
+- Préparation locale dump/restauration liée aux reçus9, scripts et 10 tests PASS ; budget 2/3.
+- Avec autorisation distincte : état production frais, dump chiffré et restauration isolée validée ; ensuite seulement activation et sync ENT130/61.
