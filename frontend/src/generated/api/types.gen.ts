@@ -1852,6 +1852,30 @@ export type GradeScaleResponse = {
 };
 
 /**
+ * ImtLoginAcceptedResponse
+ */
+export type ImtLoginAcceptedResponse = {
+    /**
+     * Expires In
+     */
+    expires_in: number;
+    /**
+     * Ticket
+     */
+    ticket: string;
+};
+
+/**
+ * ImtLoginPendingResponse
+ */
+export type ImtLoginPendingResponse = {
+    /**
+     * Status
+     */
+    status: 'pending';
+};
+
+/**
  * ImtLoginRequest
  */
 export type ImtLoginRequest = {
@@ -1863,6 +1887,16 @@ export type ImtLoginRequest = {
      * Username
      */
     username: string;
+};
+
+/**
+ * ImtLoginTicketRequest
+ */
+export type ImtLoginTicketRequest = {
+    /**
+     * Ticket
+     */
+    ticket: string;
 };
 
 /**
@@ -7005,10 +7039,73 @@ export type AuthLoginImtResponses = {
     /**
      * Successful Response
      */
-    200: AuthenticatedSessionResponse;
+    202: ImtLoginAcceptedResponse;
 };
 
 export type AuthLoginImtResponse = AuthLoginImtResponses[keyof AuthLoginImtResponses];
+
+export type AuthRedeemImtLoginData = {
+    body: ImtLoginTicketRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/login/imt/result';
+};
+
+export type AuthRedeemImtLoginErrors = {
+    /**
+     * Requête refusée
+     */
+    400: ApiErrorEnvelope;
+    /**
+     * Authentification requise
+     */
+    401: ApiErrorEnvelope;
+    /**
+     * Action interdite
+     */
+    403: ApiErrorEnvelope;
+    /**
+     * Ressource introuvable
+     */
+    404: ApiErrorEnvelope;
+    /**
+     * Conflit d'état
+     */
+    409: ApiErrorEnvelope;
+    /**
+     * Demande expirée
+     */
+    410: ApiErrorEnvelope;
+    /**
+     * Requête trop volumineuse
+     */
+    413: ApiErrorEnvelope;
+    /**
+     * Validation impossible
+     */
+    422: ApiErrorEnvelope;
+    /**
+     * Limite temporaire atteinte
+     */
+    429: ApiErrorEnvelope;
+    /**
+     * Service temporairement indisponible
+     */
+    503: ApiErrorEnvelope;
+};
+
+export type AuthRedeemImtLoginError = AuthRedeemImtLoginErrors[keyof AuthRedeemImtLoginErrors];
+
+export type AuthRedeemImtLoginResponses = {
+    /**
+     * Response Auth Redeem Imt Login
+     *
+     * Successful Response
+     */
+    200: ImtLoginPendingResponse | AuthenticatedSessionResponse;
+};
+
+export type AuthRedeemImtLoginResponse = AuthRedeemImtLoginResponses[keyof AuthRedeemImtLoginResponses];
 
 export type AuthLoginPasskeyData = {
     body: PasskeyAuthenticationVerify;

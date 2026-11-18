@@ -105,6 +105,18 @@ class AuthenticatedSessionResponse(ApiModel):
 SessionResponse: TypeAlias = UnauthenticatedSessionResponse | AuthenticatedSessionResponse
 
 
+class ImtLoginAcceptedResponse(ApiModel):
+    ticket: str
+    expires_in: int
+
+
+class ImtLoginPendingResponse(ApiModel):
+    status: Literal["pending"]
+
+
+ImtLoginResultResponse: TypeAlias = ImtLoginPendingResponse | AuthenticatedSessionResponse
+
+
 class WebAuthnOptionsResponse(ApiModel):
     challenge_id: str
     publicKey: dict[str, Any]

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import csrf_headers
+from tests.imt_test_client import ImtJourneyClient
 
 
 def fake_notes(_self: ImtPassClient, username: str, _password: str) -> list[PassEntry]:
@@ -228,7 +229,7 @@ def test_official_identity_and_telegram_test_stay_owner_only(
     def fake_delivery(token: str, chat_id: str, message: str) -> None:
         deliveries.append((token, chat_id, message))
 
-    monkeypatch.setattr("app.routers.settings.send_telegram", fake_delivery)
+    monkeypatch.setattr("app.services.jobs.send_telegram", fake_delivery)
     tested = client.post("/api/v1/settings/telegram/test", headers=csrf_headers(client))
     assert tested.status_code == 200, tested.text
     assert tested.json()["ok"] is True
@@ -288,7 +289,7 @@ def test_telegram_test_failure_is_persisted_without_secret_in_audit(
     def rejected_delivery(_token: str, _chat_id: str, _message: str) -> None:
         raise TelegramError("Telegram n'a pas accepté la notification")
 
-    monkeypatch.setattr("app.routers.settings.send_telegram", rejected_delivery)
+    monkeypatch.setattr("app.services.jobs.send_telegram", rejected_delivery)
     response = client.post("/api/v1/settings/telegram/test", headers=csrf_headers(client))
 
     assert response.status_code == 502
@@ -333,7 +334,7 @@ def test_hashed_viewer_token_and_account_isolation(client: TestClient, monkeypat
     )
     assert denied.status_code == 405
 
-    other = TestClient(client.app, base_url="https://testserver")
+    other = ImtJourneyClient(client.app, base_url="https://testserver")
     login_owner(other, "other@imt-atlantique.fr")
     other_dashboard = other.get("/api/v1/dashboard").json()
     viewer_dashboard = viewer.get("/api/v1/dashboard").json()

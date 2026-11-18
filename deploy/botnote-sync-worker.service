@@ -19,6 +19,8 @@ LoadCredential=imt-sync-credential-private:/etc/botnote/sync-hpke/imt-sync-crede
 LoadCredential=imt-sync-credential-public:/etc/botnote/sync-hpke/imt-sync-credential-v2.public.raw
 LoadCredential=pass-service-session-private:/etc/botnote/sync-hpke/pass-service-session-v2.private.raw
 LoadCredential=pass-service-session-public:/etc/botnote/sync-hpke/pass-service-session-v2.public.raw
+LoadCredential=imt-login-request-private
+LoadCredential=imt-login-request-public
 LoadCredential=autonomous-sync-canary-account-ids
 LoadCredential=owner-imt-username
 ExecStart=/usr/bin/env CREDENTIALS_DIRECTORY=/run/botnote-sync-hpke /opt/botnote/runtime/bin/botnote sync-worker
@@ -51,6 +53,8 @@ BindReadOnlyPaths=/run/credentials/botnote-sync-worker.service/imt-sync-credenti
 BindReadOnlyPaths=/run/credentials/botnote-sync-worker.service/imt-sync-credential-public:/run/botnote-sync-hpke/imt-sync-credential-public
 BindReadOnlyPaths=/run/credentials/botnote-sync-worker.service/pass-service-session-private:/run/botnote-sync-hpke/pass-service-session-private
 BindReadOnlyPaths=/run/credentials/botnote-sync-worker.service/pass-service-session-public:/run/botnote-sync-hpke/pass-service-session-public
+BindReadOnlyPaths=-/run/credentials/botnote-sync-worker.service/imt-login-request-private:/run/botnote-sync-hpke/imt-login-request-private
+BindReadOnlyPaths=-/run/credentials/botnote-sync-worker.service/imt-login-request-public:/run/botnote-sync-hpke/imt-login-request-public
 BindReadOnlyPaths=-/run/credentials/botnote-sync-worker.service/owner-imt-password:/run/botnote-sync-hpke/owner-imt-password
 ReadOnlyPaths=/opt/botnote/current /opt/botnote/runtime
 ReadOnlyPaths=/run/botnote-sync-hpke

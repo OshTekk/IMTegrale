@@ -512,7 +512,7 @@ def test_owner_token_neither_refreshes_student_status_nor_reconnects_pass(
         def forbidden_gateway(**_kwargs):
             raise AssertionError("a shared token must be rejected before PASS is contacted")
 
-        monkeypatch.setattr("app.routers.auth.perform_login_operation", forbidden_gateway)
+        monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", forbidden_gateway)
         reconnect = delegated.post(
             "/api/v1/auth/pass/reconnect",
             json={"password": "must-not-be-used"},

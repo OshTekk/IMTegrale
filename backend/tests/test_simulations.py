@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import csrf_headers
+from tests.imt_test_client import ImtJourneyClient
 
 
 def fake_academic_data(
@@ -398,7 +399,7 @@ def test_duplicate_compare_reset_delete_and_account_isolation(
     assert len(reset.json()["entries"]) == len(original["entries"])
     assert {entry["nature"] for entry in reset.json()["entries"]} == {"imported"}
 
-    with TestClient(client.app, base_url="https://testserver") as other:
+    with ImtJourneyClient(client.app, base_url="https://testserver") as other:
         login_owner(other, monkeypatch, "other-simulation@imt.fr")
         assert other.get(f"/api/v1/simulations/{original['id']}").status_code == 404
 

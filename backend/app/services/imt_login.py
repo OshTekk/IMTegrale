@@ -8,12 +8,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.calculations import ue_code
-from app.config import Settings
 from app.database import utcnow
-from app.models import Account, WebSession
-from app.security import cleanup_sessions, create_web_session
+from app.models import Account
 from app.services.academic_import import record_academic_import
-from app.services.events import record_event
 from app.services.imt import CompetencyUe, PassEntry, PassProfile
 from app.services.pass_session_crypto import PassSessionSealer
 from app.services.pass_sessions import store_service_session_if_reusable
@@ -42,14 +39,6 @@ class ImtLoginAuthority:
 class LockedImtLogin:
     account: Account
     new_account: bool
-
-
-@dataclass(frozen=True, slots=True)
-class FinalizedImtLogin:
-    account: Account
-    web_session: WebSession
-    session_token: str
-    csrf_token: str
 
 
 def capture_imt_login_authority(
@@ -156,7 +145,7 @@ def lock_imt_login_account(
     return LockedImtLogin(account=account, new_account=new_account)
 
 
-def finalize_imt_login(
+def persist_imt_login(
     db: Session,
     *,
     locked_login: LockedImtLogin,
@@ -167,17 +156,14 @@ def finalize_imt_login(
     pass_session_sealer: PassSessionSealer,
     hub_attempted: bool,
     hub_succeeded: bool,
-    user_agent: str,
-    settings: Settings,
     competency_invalid_credits: int = 0,
     now: datetime | None = None,
-) -> FinalizedImtLogin:
-    """Persist every successful-login side effect in the locked transaction."""
+) -> None:
+    """Persist the portal result in the caller's locked transaction."""
 
     try:
         account = locked_login.account
         current = now or utcnow()
-        account.last_login_at = current
         account.student_status_verified_at = current
         if locked_login.new_account:
             set_login_sync_cooldown(account, current)
@@ -219,29 +205,6 @@ def finalize_imt_login(
             account.auto_sync_paused_reason = "reauth_required"
             account.auto_sync_paused_at = current
 
-        cleanup_sessions(db)
-        web_session, session_token, csrf_token = create_web_session(
-            db,
-            account=account,
-            role="owner",
-            auth_method="imt",
-            user_agent=user_agent,
-            settings=settings,
-        )
-        record_event(
-            db,
-            account_id=account.id,
-            kind="auth:login",
-            actor="owner",
-            payload={"method": "imt"},
-        )
-        db.commit()
-        return FinalizedImtLogin(
-            account=account,
-            web_session=web_session,
-            session_token=session_token,
-            csrf_token=csrf_token,
-        )
     except Exception:
         db.rollback()
         raise

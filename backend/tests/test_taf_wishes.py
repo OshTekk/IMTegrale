@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from tests.conftest import csrf_headers
+from tests.imt_test_client import ImtJourneyClient
 from tests.test_leaderboard import (
     join,
     leaderboard_notes,
@@ -150,7 +151,7 @@ def test_taf_mutation_rejects_invalid_payloads(
 
 def test_taf_mutation_requires_authenticated_ranking_owner(client: TestClient, monkeypatch) -> None:
     active_participant(client, monkeypatch, "taf-owner@imt-atlantique.fr")
-    outsider = TestClient(client.app, base_url="https://testserver")
+    outsider = ImtJourneyClient(client.app, base_url="https://testserver")
 
     assert outsider.put(
         "/api/v1/leaderboard/taf-wishes",
@@ -158,7 +159,7 @@ def test_taf_mutation_requires_authenticated_ranking_owner(client: TestClient, m
         headers={"Origin": "https://testserver"},
     ).status_code in {401, 403}
 
-    non_participant = TestClient(client.app, base_url="https://testserver")
+    non_participant = ImtJourneyClient(client.app, base_url="https://testserver")
     prepare_owner(non_participant, "taf-nonparticipant@imt-atlantique.fr")
     blocked = non_participant.put(
         "/api/v1/leaderboard/taf-wishes",
@@ -180,8 +181,8 @@ def test_taf_trends_filter_scopes_and_participant_detail(
     monkeypatch,
 ) -> None:
     alpha = active_participant(client, monkeypatch, "tafalpha@imt-atlantique.fr")
-    beta = TestClient(client.app, base_url="https://testserver")
-    gamma = TestClient(client.app, base_url="https://testserver")
+    beta = ImtJourneyClient(client.app, base_url="https://testserver")
+    gamma = ImtJourneyClient(client.app, base_url="https://testserver")
     active_participant(beta, monkeypatch, "tafbeta@imt-atlantique.fr")
     active_participant(gamma, monkeypatch, "tafgamma@imt-atlantique.fr")
     replace(

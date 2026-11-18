@@ -241,7 +241,7 @@ def validate_replay_database(db: Session, environment: str) -> None:
         "AND current_setting('listen_addresses') = ''"
     ).bindparams(name=url.database)):
         raise ValueError("L’instance PostgreSQL du rejeu doit être joignable uniquement sur socket Unix")
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0031":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) not in {"0031", "0032"}:
         raise ValueError("Le rejeu exige le journal du schéma 0031")
 
 

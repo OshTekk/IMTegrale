@@ -17,6 +17,7 @@ from app.services.jobs import (
     enqueue_due_calendar_jobs,
     ensure_queued_sync_jobs,
     process_one,
+    purge_expired_imt_login_jobs,
 )
 from app.services.operations import record_runtime_heartbeat
 
@@ -120,6 +121,7 @@ def _write_worker_heartbeat(
 def scheduler_cycle() -> dict[str, int]:
     from app.services.sync import sync_due_accounts
 
+    purge_expired_imt_login_jobs()
     automatic = sync_due_accounts()
     return {
         "sync_jobs_recovered": ensure_queued_sync_jobs(),
@@ -153,6 +155,16 @@ def run_worker(
     sync_runtime: SyncRuntimeContext | None = None,
 ) -> None:
     _run_worker(kind, runtime_details=runtime_details, sync_runtime=sync_runtime)
+
+
+def _run_imt_login_jobs(stop: threading.Event, sync_runtime: SyncRuntimeContext) -> None:
+    while not stop.is_set():
+        try:
+            if process_one("imt_login", sync_runtime=sync_runtime):
+                continue
+        except Exception as exc:
+            logger.error("imt_login_worker_cycle_failed", extra={"error_type": type(exc).__name__})
+        stop.wait(WORKER_POLL_SECONDS)
 
 
 def _run_worker(
@@ -195,8 +207,19 @@ def _run_worker(
         )
         last_heartbeat_at = current
 
+    login_thread = None
     heartbeat(state="starting", force=True)
     try:
+        if sync_runtime is not None:
+            # The PASS gateway still enforces a single upstream operation.
+            # Login must be able to return its admission decision while sync is busy.
+            login_thread = threading.Thread(
+                target=_run_imt_login_jobs,
+                args=(stop, sync_runtime),
+                name="worker-imt-login",
+                daemon=True,
+            )
+            login_thread.start()
         if kind == "scheduler":
             interval = get_settings().scheduler_poll_seconds
             next_maintenance_at = utcnow()
@@ -282,4 +305,9 @@ def _run_worker(
             if not processed:
                 stop.wait(WORKER_POLL_SECONDS)
     finally:
+        if login_thread is not None:
+            stop.set()
+            login_thread.join(GENERAL_SHUTDOWN_SECONDS)
+            if login_thread.is_alive():
+                logger.error("imt_login_worker_shutdown_timeout")
         heartbeat(state="stopping", force=True)

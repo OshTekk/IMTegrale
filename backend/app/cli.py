@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import pwd
+import socket
 import ssl
 import sys
 from pathlib import Path
@@ -84,6 +85,7 @@ def main() -> None:
     serve = subparsers.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--systemd-socket", action="store_true")
 
     sync = subparsers.add_parser("sync")
     sync.add_argument("--account", required=True)
@@ -231,8 +233,7 @@ def main() -> None:
         except AcademicArchiveError as exc:
             parser.error(str(exc))
     elif args.command == "serve":
-        uvicorn.run(
-            "app.main:app",
+        server_options = dict(
             host=args.host,
             port=args.port,
             workers=1,
@@ -248,6 +249,19 @@ def main() -> None:
             ssl_cert_reqs=ssl.CERT_REQUIRED,
             timeout_graceful_shutdown=10,
         )
+        if args.systemd_socket:
+            if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+                raise SystemExit("WEB_LISTEN_SOCKET_UNAVAILABLE")
+            with socket.socket(fileno=3) as listener:
+                if (
+                    listener.family not in {socket.AF_INET, socket.AF_INET6}
+                    or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                ):
+                    raise SystemExit("WEB_LISTEN_SOCKET_INVALID")
+                listener.set_inheritable(False)
+                uvicorn.Server(uvicorn.Config("app.main:app", **server_options)).run(sockets=[listener])
+        else:
+            uvicorn.run("app.main:app", **server_options)
     elif args.command == "sync":
         print(
             json.dumps(

@@ -20,6 +20,7 @@ from app.crypto.errors import (
     UnsupportedEnvelopeError,
 )
 from app.crypto.hpke_context import (
+    IMT_LOGIN_REQUEST_FRAME_SIZE,
     INFO_SCHEMA_VERSION,
     EnvelopePurpose,
     HpkeContext,
@@ -52,6 +53,7 @@ HEADER_SIZE = _HEADER.size
 _RESERVED = b"\x00\x00\x00"
 _CREDENTIAL_HPKE_PAYLOAD_BYTES = IMT_PASSWORD_FRAME_SIZE + HPKE_FIXED_OVERHEAD
 _SESSION_HPKE_PAYLOAD_BYTES = PASS_SERVICE_SESSION_FRAME_SIZE + HPKE_FIXED_OVERHEAD
+_LOGIN_HPKE_PAYLOAD_BYTES = IMT_LOGIN_REQUEST_FRAME_SIZE + HPKE_FIXED_OVERHEAD
 MAX_ENVELOPE_BYTES = HEADER_SIZE + _SESSION_HPKE_PAYLOAD_BYTES
 IMT_PASSWORD_ENVELOPE_BYTES = HEADER_SIZE + _CREDENTIAL_HPKE_PAYLOAD_BYTES
 if PASS_SERVICE_SESSION_ENVELOPE_BYTES != MAX_ENVELOPE_BYTES:
@@ -244,6 +246,8 @@ def _payload_length_is_valid(profile: PlaintextProfile, payload_length: int) -> 
         return payload_length == _CREDENTIAL_HPKE_PAYLOAD_BYTES
     if profile is PlaintextProfile.PASS_SERVICE_SESSION_V1:
         return payload_length == _SESSION_HPKE_PAYLOAD_BYTES
+    if profile is PlaintextProfile.IMT_LOGIN_REQUEST_V1:
+        return payload_length == _LOGIN_HPKE_PAYLOAD_BYTES
     return False
 
 
@@ -303,12 +307,7 @@ def _plaintext_bytes(
         size = plaintext.nbytes if isinstance(plaintext, memoryview) else len(plaintext)
     except ValueError:
         raise EnvelopeFormatError from None
-    valid_size = (
-        size == IMT_PASSWORD_FRAME_SIZE
-        if profile is PlaintextProfile.IMT_PASSWORD_FRAME_V1
-        else size == PASS_SERVICE_SESSION_FRAME_SIZE
-    )
-    if not valid_size:
+    if not _payload_length_is_valid(profile, size + HPKE_FIXED_OVERHEAD):
         raise EnvelopeFormatError
     try:
         value = bytes(plaintext)

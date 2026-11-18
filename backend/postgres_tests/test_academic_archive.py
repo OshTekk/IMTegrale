@@ -24,8 +24,8 @@ from app.services.sync_worker_credentials import (
     SyncWorkerCredentials,
     build_sync_runtime_context,
 )
-from fastapi.testclient import TestClient
 from sqlalchemy import text
+from tests.imt_test_client import ImtJourneyClient
 
 FIXTURES = Path(__file__).parent / "fixtures" / "academic_replay"
 BEARER = "fictional-bearer-sso-1234567890"
@@ -102,7 +102,7 @@ def capture(tmp_path, monkeypatch):
 @pytest.fixture
 def archive_web_client(request):
     peer = f"synthetic-archive-{request.node.name}"
-    with TestClient(app, base_url="https://postgres.test", client=(peer, 50000)) as client:
+    with ImtJourneyClient(app, base_url="https://postgres.test", client=(peer, 50000)) as client:
         yield client
 
 
@@ -351,7 +351,13 @@ def test_retention_runs_under_each_writer_owner(capture, monkeypatch, capsys):
 
     stop = Event()
     monkeypatch.setattr(worker_runtime, "_write_worker_heartbeat", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(worker_runtime, "process_one", lambda *_args, **_kwargs: stop.set())
+
+    def finish_sync_cycle(kind, **_kwargs):
+        if kind == "sync":
+            stop.set()
+        return False
+
+    monkeypatch.setattr(worker_runtime, "process_one", finish_sync_cycle)
     monkeypatch.setattr(settings, "academic_archive_dir", captures["sync"].parent)
     worker_runtime._run_worker(
         "sync", stop=stop, runtime_details=worker_runtime.ISOLATED_SYNC_RUNTIME_DETAILS,

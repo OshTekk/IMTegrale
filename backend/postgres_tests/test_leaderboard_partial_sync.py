@@ -24,8 +24,8 @@ from app.services.sync_worker_credentials import (
     SyncWorkerCredentials,
     build_sync_runtime_context,
 )
-from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
+from tests.imt_test_client import ImtJourneyClient
 
 
 def _row(code, semester, credits, grade):
@@ -71,7 +71,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         return notes
 
     monkeypatch.setattr(ImtPassClient, "fetch_entries", fetch)
-    with TestClient(app, base_url="https://postgres.test") as client:
+    with ImtJourneyClient(app, base_url="https://postgres.test") as client:
         login = client.post(
             "/api/v1/auth/login/imt",
             json={"username": "fixture@imt-atlantique.fr", "password": "correct-password"},
@@ -86,7 +86,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         )
         assert joined.status_code == 201, joined.text
         with SessionLocal.begin() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0031"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0032"
             account = db.get(Account, account_id)
             account.sync_cooldown_until = None
             profile = db.get(LeaderboardProfile, account_id)

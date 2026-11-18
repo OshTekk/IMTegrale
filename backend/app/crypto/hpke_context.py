@@ -20,29 +20,36 @@ _FIELD_IMT_LOGIN = 2
 _FIELD_CREDENTIAL_GENERATION = 3
 _FIELD_CONSENT_VERSION = 4
 _FIELD_SERVICE_SESSION_ID = 5
+_FIELD_LOGIN_TICKET = 6
+_FIELD_EXPIRES_AT = 7
+IMT_LOGIN_REQUEST_FRAME_SIZE = 8192
 
 
 class EnvelopePurpose(IntEnum):
     IMT_SYNC_CREDENTIAL = 1
     PASS_SERVICE_SESSION = 2
+    IMT_LOGIN_REQUEST = 3
 
     @property
     def label(self) -> str:
         return {
             EnvelopePurpose.IMT_SYNC_CREDENTIAL: "imt-sync-credential",
             EnvelopePurpose.PASS_SERVICE_SESSION: "pass-service-session",
+            EnvelopePurpose.IMT_LOGIN_REQUEST: "imt-login-request",
         }[self]
 
 
 class PlaintextProfile(IntEnum):
     IMT_PASSWORD_FRAME_V1 = 1
     PASS_SERVICE_SESSION_V1 = 2
+    IMT_LOGIN_REQUEST_V1 = 3
 
     @property
     def label(self) -> str:
         return {
             PlaintextProfile.IMT_PASSWORD_FRAME_V1: "imt-password-frame-v1",
             PlaintextProfile.PASS_SERVICE_SESSION_V1: "pass-service-session-v1",
+            PlaintextProfile.IMT_LOGIN_REQUEST_V1: "imt-login-request-v1",
         }[self]
 
 
@@ -120,7 +127,18 @@ class PassServiceSessionContext:
         return "PassServiceSessionContext(<bound>)"
 
 
-HpkeContext: TypeAlias = ImtSyncCredentialContext | PassServiceSessionContext
+@dataclass(frozen=True, slots=True, repr=False)
+class ImtLoginRequestContext:
+    ticket_digest: bytes
+    expires_at: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ticket_digest, bytes) or len(self.ticket_digest) != 32:
+            raise ContextValidationError
+        _positive_integer(self.expires_at)
+
+
+HpkeContext: TypeAlias = ImtSyncCredentialContext | PassServiceSessionContext | ImtLoginRequestContext
 
 
 def _field(field_id: int, value: bytes) -> bytes:
@@ -155,6 +173,14 @@ def _context_fields(context: HpkeContext) -> tuple[int, tuple[bytes, ...]]:
                 ),
             ),
         )
+    if isinstance(context, ImtLoginRequestContext):
+        return (
+            3,
+            (
+                _field(_FIELD_LOGIN_TICKET, context.ticket_digest),
+                _field(_FIELD_EXPIRES_AT, struct.pack("!Q", context.expires_at)),
+            ),
+        )
     raise ContextValidationError
 
 
@@ -171,6 +197,10 @@ def validate_context_binding(
         purpose is EnvelopePurpose.PASS_SERVICE_SESSION
         and profile is PlaintextProfile.PASS_SERVICE_SESSION_V1
         and isinstance(context, PassServiceSessionContext)
+    ) or (
+        purpose is EnvelopePurpose.IMT_LOGIN_REQUEST
+        and profile is PlaintextProfile.IMT_LOGIN_REQUEST_V1
+        and isinstance(context, ImtLoginRequestContext)
     )
     if not valid:
         raise ContextValidationError

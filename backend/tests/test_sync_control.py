@@ -23,6 +23,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from tests.conftest import csrf_headers
+from tests.imt_test_client import ImtJourneyClient
 
 
 def successful_notes(_self: ImtPassClient, _username: str, _password: str) -> list[PassEntry]:
@@ -287,7 +288,7 @@ def test_cooldown_is_shared_by_sessions_but_isolated_between_accounts(
 ) -> None:
     monkeypatch.setattr(ImtPassClient, "fetch_entries", successful_notes)
     account_id = login_owner(client, "shared-cooldown@imt-atlantique.fr")
-    second_session = TestClient(client.app, base_url="https://testserver")
+    second_session = ImtJourneyClient(client.app, base_url="https://testserver")
     assert login_owner(second_session, "shared-cooldown@imt-atlantique.fr") == account_id
     clear_cooldown(account_id)
     reservation = reserve_sync_request(
@@ -310,7 +311,7 @@ def test_cooldown_is_shared_by_sessions_but_isolated_between_accounts(
     assert concurrent.json()["detail"]["metadata"]["retry_after_seconds"] > 0
     assert second_session.get("/api/v1/sync/status").json()["state"] == "in_progress"
 
-    other = TestClient(client.app, base_url="https://testserver")
+    other = ImtJourneyClient(client.app, base_url="https://testserver")
     other_id = login_owner(other, "independent@imt-atlantique.fr")
     clear_cooldown(other_id)
     independent = other.post(

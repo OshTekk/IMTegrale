@@ -268,6 +268,28 @@ def store_service_session(
         )
     except PassSessionEncryptionUnavailable:
         raise PassSessionStorageUnavailable from None
+    return store_sealed_service_session(
+        db,
+        account,
+        row_id=row_id,
+        metadata=metadata,
+        hub_attempted=hub_attempted,
+        hub_succeeded=hub_succeeded,
+        now=current,
+    )
+
+
+def store_sealed_service_session(
+    db: Session,
+    account: Account,
+    *,
+    row_id: str,
+    metadata: PassSessionEnvelopeMetadata,
+    hub_attempted: bool,
+    hub_succeeded: bool,
+    now: datetime | None = None,
+) -> PassServiceSession:
+    current = ensure_utc(now or utcnow())
     active_rows = list(
         db.scalars(
             select(PassServiceSession)

@@ -28,6 +28,10 @@ class TokenLoginRequest(BaseModel):
     token: str = Field(min_length=20, max_length=256)
 
 
+class ImtLoginTicketRequest(BaseModel):
+    ticket: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
 class PassReconnectRequest(BaseModel):
     password: str = Field(min_length=1, max_length=512)
 

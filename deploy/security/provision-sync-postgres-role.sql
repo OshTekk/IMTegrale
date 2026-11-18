@@ -55,6 +55,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     runtime_heartbeats
 TO "botnote-sync";
 GRANT SELECT, UPDATE ON TABLE accounts TO "botnote-sync";
+DO $imt_login$
+BEGIN
+    IF EXISTS (SELECT 1 FROM alembic_version WHERE version_num = '0032') THEN
+        GRANT INSERT ON TABLE accounts TO "botnote-sync";
+    END IF;
+END
+$imt_login$;
 GRANT SELECT ON TABLE imt_sync_credentials TO "botnote-sync";
 GRANT UPDATE (
     encrypted_envelope,

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from app.crypto import EnvelopeEncryptionError, RecipientPrivateKey
 from app.services import sync_worker_credentials
+from app.services.imt_login_ticket_crypto import LOGIN_PRIVATE, LOGIN_PUBLIC
 from app.services.sync_worker_credentials import (
     CREDENTIAL_PRIVATE,
     CREDENTIAL_PUBLIC,
@@ -64,6 +65,24 @@ def test_loads_four_fixed_credentials_and_runs_both_self_tests(tmp_path: Path) -
     assert repr(credentials) == "SyncWorkerCredentials(purposes=2)"
     assert repr(credentials.credential) == "PurposeCredentials(<loaded>)"
     assert credentials.credential.public_key.key_id != credentials.service_session.public_key.key_id
+
+
+def test_login_needs_its_own_pair_without_disabling_sync(tmp_path: Path) -> None:
+    directory = _credential_directory(tmp_path)
+    private, public = _pair()
+    _write(directory / LOGIN_PUBLIC, public)
+    assert load_sync_worker_credentials(directory).login_request is None
+
+    _write(directory / LOGIN_PRIVATE, private)
+    credentials = load_sync_worker_credentials(directory)
+    assert credentials.login_request is not None
+    assert credentials.login_request.public_key.to_raw_bytes() == public
+
+    _write(directory / LOGIN_PRIVATE, (directory / SESSION_PRIVATE).read_bytes())
+    _write(directory / LOGIN_PUBLIC, (directory / SESSION_PUBLIC).read_bytes())
+    credentials = load_sync_worker_credentials(directory)
+    assert credentials.login_request is None
+    self_test_sync_worker_credentials(credentials)
 
 
 def test_uses_only_credentials_directory_and_accepts_optional_owner_file(

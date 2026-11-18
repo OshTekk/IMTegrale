@@ -26,6 +26,12 @@ if database_url:
 
     from app import models as _models  # noqa: E402,F401
     from app.database import Base, engine  # noqa: E402
+    from app.main import app  # noqa: E402
+    from tests.imt_test_client import LOGIN_PURPOSE  # noqa: E402
+
+    @pytest.fixture(autouse=True)
+    def synthetic_imt_worker_key(monkeypatch):
+        monkeypatch.setitem(app.state._state, "imt_login_public_key", LOGIN_PURPOSE.public_key)
 
     def _truncate_test_tables():
         with engine.begin() as connection:

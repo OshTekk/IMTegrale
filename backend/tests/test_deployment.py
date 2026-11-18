@@ -27,7 +27,10 @@ def test_internal_proxy_requires_mutual_tls_and_a_trusted_identity_header() -> N
     assert "$botnote_private_ingress = 0" in nginx
     assert "~^443\\|\\|$ 1;" in nginx
     assert "~^18080\\|\\|.+$ 1;" in nginx
-    assert "--port 8443" in service
+    assert "--systemd-socket" in service
+    assert "ListenStream=127.0.0.1:8443" in read("deploy/botnote-web.socket")
+    assert "PrivateNetwork=true" in service
+    assert "RestrictAddressFamilies=AF_UNIX\n" in service
     assert "tcp dport 8443" in firewall
     assert "tcp dport 8080" not in firewall
 
