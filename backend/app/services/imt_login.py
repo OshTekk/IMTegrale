@@ -7,10 +7,12 @@ from datetime import datetime
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.calculations import ue_code
 from app.config import Settings
 from app.database import utcnow
 from app.models import Account, WebSession
 from app.security import cleanup_sessions, create_web_session
+from app.services.academic_import import record_academic_import
 from app.services.events import record_event
 from app.services.imt import CompetencyUe, PassEntry, PassProfile
 from app.services.pass_session_crypto import PassSessionSealer
@@ -186,8 +188,22 @@ def finalize_imt_login(
                 actor="owner",
                 initial_import=True,
             )
-            apply_competency_ues(
+            competency = apply_competency_ues(
                 db, account, competency_ues, actor="owner", invalid_credits=competency_invalid_credits
+            )
+            if competency_ues is None:
+                competency_state = "failed" if hub_attempted else "cached"
+            elif competency_invalid_credits or competency["preserved"]:
+                competency_state = "partial"
+            else:
+                competency_state = "fresh" if competency["total"] else "empty"
+            record_academic_import(
+                db,
+                account_id=account.id,
+                recorded_at=current,
+                sync_request_id=None,
+                competences_status=competency_state,
+                imported_codes={ue_code(entry.ue_code) for entry in competency_ues or []},
             )
         apply_pass_profile(account, profile)
         stored_session = store_service_session_if_reusable(

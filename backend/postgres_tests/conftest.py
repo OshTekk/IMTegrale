@@ -27,20 +27,23 @@ if database_url:
     from app import models as _models  # noqa: E402,F401
     from app.database import Base, engine  # noqa: E402
 
+    def _truncate_test_tables():
+        with engine.begin() as connection:
+            quote = connection.dialect.identifier_preparer.quote
+            names = ", ".join(quote(table.name) for table in Base.metadata.sorted_tables)
+            history = ("academic_imports", "academic_changes")
+            for table in history:
+                connection.exec_driver_sql(f"ALTER TABLE {table} DISABLE TRIGGER protect_academic_history")
+            connection.exec_driver_sql(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE")
+            for table in history:
+                connection.exec_driver_sql(f"ALTER TABLE {table} ENABLE TRIGGER protect_academic_history")
+
     @pytest.fixture(autouse=True)
     def clean_migrated_database():
-        table_names = [table.name for table in Base.metadata.sorted_tables]
-        if table_names:
-            with engine.begin() as connection:
-                quote = connection.dialect.identifier_preparer.quote
-                names = ", ".join(quote(name) for name in table_names)
-                connection.exec_driver_sql(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE")
+        _truncate_test_tables()
         yield
-        if table_names:
-            with engine.begin() as connection:
-                quote = connection.dialect.identifier_preparer.quote
-                names = ", ".join(quote(name) for name in table_names)
-                connection.exec_driver_sql(f"TRUNCATE TABLE {names} RESTART IDENTITY CASCADE")
+        _truncate_test_tables()
+
 else:
     # Test modules may still be imported during collection; force a disposable
     # local engine so a developer command can never fall back to a real .env.

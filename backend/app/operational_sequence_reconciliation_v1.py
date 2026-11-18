@@ -20,7 +20,7 @@ RECONCILIATION_REVISION = "0028"
 # 0029 is the immutable post-reconciliation marker.  Later additive
 # application revisions must not redefine the operational transition.
 RECONCILED_REVISION = "0029"
-APPLICATION_REVISION = "0030"
+APPLICATION_REVISION = "0031"
 
 _SCHEMA_NAME = "public"
 _TABLE_NAME = "pass_system_state"

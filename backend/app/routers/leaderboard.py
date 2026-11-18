@@ -123,12 +123,18 @@ def activate_leaderboard(
     return _view(db, auth)
 
 
+def _locked_owner_profile(db: Session, auth: AuthContext) -> LeaderboardProfile | None:
+    # Match the worker and join paths so an erase sees an in-flight publication.
+    db.refresh(auth.account, with_for_update=True)
+    return db.get(LeaderboardProfile, auth.account.id, populate_existing=True, with_for_update=True)
+
+
 @router.delete("/participation", response_model=LeaderboardResponse)
 def withdraw_from_leaderboard(
     auth: AuthContext = Depends(require_owner_action),
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(LeaderboardProfile, auth.account.id)
+    profile = _locked_owner_profile(db, auth)
     if profile is not None and profile.is_participating:
         try:
             leave_leaderboard(profile)
@@ -149,7 +155,7 @@ def erase_leaderboard_data(
     auth: AuthContext = Depends(require_owner_action),
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(LeaderboardProfile, auth.account.id)
+    profile = _locked_owner_profile(db, auth)
     if profile is not None:
         try:
             delete_leaderboard_data(auth.account, profile)

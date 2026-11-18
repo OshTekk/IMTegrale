@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from math import isfinite
 
@@ -78,6 +78,33 @@ def _basis_is_current(account: Account, profile: LeaderboardProfile | None) -> b
         and profile.score_basis_updated_at is not None
         and (metadata_at is None or ensure_utc(profile.score_basis_updated_at) == metadata_at)
     )
+
+
+def _publication_ready(account: Account, profile: LeaderboardProfile | None) -> bool:
+    if profile is None or profile.published_score_blocked:
+        return False
+    if profile.published_score is not None:
+        segment = academic_segment(account)
+        return segment is not None and profile.published_segment == segment
+    return _basis_is_current(account, profile)
+
+
+def _store_published_score(
+    account: Account, profile: LeaderboardProfile, score: LeaderboardScore, *, import_id: str | None = None,
+) -> None:
+    profile.published_import_id = import_id
+    profile.published_score = asdict(score)
+    profile.published_verified_at = account.last_successful_sync_at
+    profile.published_segment = academic_segment(account)
+    profile.published_score_blocked = False
+
+
+def _clear_published_score(profile: LeaderboardProfile) -> None:
+    profile.published_import_id = None
+    profile.published_score = None
+    profile.published_verified_at = None
+    profile.published_segment = None
+    profile.published_score_blocked = None
 
 
 def normalize_official_name_part(value: str | None) -> str | None:
@@ -388,6 +415,20 @@ def account_leaderboard_score(db: Session, account_id: str) -> LeaderboardScore:
     return score
 
 
+def preserve_legacy_publication(db: Session, account: Account) -> None:
+    """Capture an eligible 0030 score before a worker changes its inputs."""
+    profile = db.get(LeaderboardProfile, account.id, populate_existing=True, with_for_update=True)
+    if (
+        profile is None or profile.published_score is not None or profile.published_score_blocked
+        or not profile.is_participating or not _has_current_consent(profile)
+        or profile.suspended_at is not None or not _basis_is_current(account, profile)
+    ):
+        return
+    score, basis, missing = _official_leaderboard_score(db, account)
+    if not missing and score.eligible and basis == profile.score_ects_basis:
+        _store_published_score(account, profile, score)
+
+
 def refresh_leaderboard_score_basis(
     db: Session,
     account: Account,
@@ -397,8 +438,8 @@ def refresh_leaderboard_score_basis(
         raise ValueError("La participation au classement est inactive")
     if not _has_current_consent(profile):
         raise ValueError("Le consentement au classement doit être renouvelé")
-    basis, missing = _official_ects_basis(db, account)
-    if not basis or missing:
+    score, basis, missing = _official_leaderboard_score(db, account)
+    if not score.eligible or missing:
         raise ValueError(
             "Les ECTS officiels COMPETENCES doivent être à jour avant l'actualisation : "
             + ", ".join(missing)
@@ -407,6 +448,7 @@ def refresh_leaderboard_score_basis(
     profile.score_ects_basis = basis
     profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.updated_at = now
+    _store_published_score(account, profile, score)
 
 
 def _reset_participation_for_reconsent(
@@ -421,34 +463,46 @@ def _reset_participation_for_reconsent(
     profile.rejoin_after = None
     profile.consent_version = None
     profile.consent_at = None
+    _clear_published_score(profile)
     profile.score_ects_basis = None
     profile.score_basis_updated_at = None
     profile.refresh_recommended_at = None
     profile.updated_at = now
 
 
-def reconcile_participating_leaderboard_basis(db: Session, account: Account) -> str:
+def reconcile_participating_leaderboard_basis(
+    db: Session, account: Account, *, import_id: str | None = None,
+) -> str:
     db.flush()
     profile = db.get(LeaderboardProfile, account.id, populate_existing=True, with_for_update=True)
     if (
         profile is None
         or not profile.is_participating
         or not _has_current_consent(profile)
-        or profile.suspended_at is not None
         or account.is_disabled
     ):
         return "unchanged"
-    basis, missing = _official_ects_basis(db, account)
-    if not basis or missing:
+    score, basis, missing = _official_leaderboard_score(db, account)
+    if not score.eligible or missing:
+        if missing:
+            disputed = db.scalar(select(UeSetting.code).where(
+                UeSetting.account_id == account.id,
+                UeSetting.code.in_(missing),
+                UeSetting.metadata_source == "competences",
+                UeSetting.metadata_refreshed_at.is_(None),
+            ).limit(1))
+            if disputed is not None:
+                profile.published_score_blocked = True
         if profile.score_basis_updated_at is None:
             return "unchanged"
         profile.score_basis_updated_at = None
         return "pending"
+    _store_published_score(account, profile, score, import_id=import_id)
+    profile.refresh_recommended_at = None
     if profile.score_ects_basis == basis and _basis_is_current(account, profile):
         return "unchanged"
     profile.score_ects_basis = basis
     profile.score_basis_updated_at = account.ue_metadata_refreshed_at or utcnow()
-    profile.refresh_recommended_at = None
     return "refreshed"
 
 
@@ -497,7 +551,11 @@ def leaderboard_freshness(
     now: datetime | None = None,
 ) -> tuple[str, datetime | None]:
     current = ensure_utc(now or utcnow())
-    verified_at = ensure_utc(account.last_successful_sync_at)
+    verified_at = ensure_utc(
+        profile.published_verified_at
+        if profile.published_score is not None
+        else account.last_successful_sync_at
+    )
     if verified_at is None or verified_at + LEADERBOARD_HARD_STALE_AFTER <= current:
         return "stale", verified_at
     recommended_at = ensure_utc(profile.refresh_recommended_at)
@@ -516,7 +574,7 @@ def _state_for(account: Account, profile: LeaderboardProfile | None, now: dateti
     if profile.is_participating:
         if not _has_current_consent(profile):
             return "not_joined"
-        if not _basis_is_current(account, profile):
+        if account.is_disabled or not _publication_ready(account, profile):
             return "pending"
         visible_at = ensure_utc(profile.ranking_visible_at)
         return "active" if visible_at is not None and visible_at <= now else "pending"
@@ -530,6 +588,7 @@ def leaderboard_profile_state(account: Account, profile: LeaderboardProfile | No
 def _profile_view(account: Account, profile: LeaderboardProfile | None, score: LeaderboardScore) -> dict:
     now = utcnow()
     state = _state_for(account, profile, now)
+    freshness, verified_at = leaderboard_freshness(account, profile, now=now) if profile else ("stale", None)
     missing: list[str] = []
     if account.campus not in CAMPUSES:
         missing.append("campus")
@@ -571,12 +630,8 @@ def _profile_view(account: Account, profile: LeaderboardProfile | None, score: L
             "left_at": profile.left_at if profile else None,
             "rejoin_after": profile.rejoin_after if profile else None,
             "verification_status": profile.verification_status if profile else "standard",
-            "freshness": (
-                leaderboard_freshness(account, profile, now=now)[0]
-                if profile
-                else "stale"
-            ),
-            "verified_at": account.last_successful_sync_at,
+            "freshness": freshness,
+            "verified_at": verified_at if profile else account.last_successful_sync_at,
         },
         "eligibility": {
             "eligible": not missing,
@@ -599,7 +654,7 @@ def _profile_view(account: Account, profile: LeaderboardProfile | None, score: L
                 and ensure_utc(profile.ranking_visible_at)
                 and ensure_utc(profile.ranking_visible_at) <= now
             ),
-            "score_ready": _basis_is_current(account, profile),
+            "score_ready": _publication_ready(account, profile),
         },
     }
 
@@ -608,9 +663,14 @@ def _scores_for_profiles(
     db: Session,
     profiles: list[LeaderboardProfile],
 ) -> dict[str, LeaderboardScore]:
-    account_ids = [profile.account_id for profile in profiles]
-    if not account_ids:
-        return {}
+    scores = {
+        profile.account_id: LeaderboardScore(**profile.published_score)
+        for profile in profiles if profile.published_score is not None
+    }
+    legacy = [profile for profile in profiles if profile.published_score is None]
+    if not legacy:
+        return scores
+    account_ids = [profile.account_id for profile in legacy]
     notes_by_account: dict[str, list[Note]] = defaultdict(list)
     settings_by_account: dict[str, list[UeSetting]] = defaultdict(list)
     for note in db.scalars(
@@ -623,7 +683,7 @@ def _scores_for_profiles(
         notes_by_account[note.account_id].append(note)
     for setting in db.scalars(select(UeSetting).where(UeSetting.account_id.in_(account_ids))):
         settings_by_account[setting.account_id].append(setting)
-    return {
+    scores.update({
         profile.account_id: calculate_raw_pass_score(
             notes_by_account.get(profile.account_id, []),
             settings_by_account.get(profile.account_id, []),
@@ -632,8 +692,9 @@ def _scores_for_profiles(
                 for code, value in (profile.score_ects_basis or {}).items()
             },
         )
-        for profile in profiles
-    }
+        for profile in legacy
+    })
+    return scores
 
 
 def board_view(
@@ -657,13 +718,23 @@ def board_view(
     ).where(
         LeaderboardProfile.is_participating.is_(True),
         LeaderboardProfile.suspended_at.is_(None),
-        LeaderboardProfile.score_ects_basis.is_not(None),
         LeaderboardProfile.consent_version == LEADERBOARD_CONSENT_VERSION,
         LeaderboardProfile.consent_at.is_not(None),
-        LeaderboardProfile.score_basis_updated_at.is_not(None),
+        LeaderboardProfile.published_score_blocked.is_not(True),
         (
-            Account.ue_metadata_refreshed_at.is_(None)
-            | (LeaderboardProfile.score_basis_updated_at == Account.ue_metadata_refreshed_at)
+            (
+                LeaderboardProfile.published_score.is_not(None)
+                & (LeaderboardProfile.published_segment == academic_segment(viewer))
+            )
+            | (
+                LeaderboardProfile.published_score.is_(None)
+                & LeaderboardProfile.score_ects_basis.is_not(None)
+                & LeaderboardProfile.score_basis_updated_at.is_not(None)
+                & (
+                    Account.ue_metadata_refreshed_at.is_(None)
+                    | (LeaderboardProfile.score_basis_updated_at == Account.ue_metadata_refreshed_at)
+                )
+            )
         ),
         Account.is_disabled.is_(False),
         Account.official_first_name.is_not(None),
@@ -864,7 +935,7 @@ def join_leaderboard(
             status_code=status.HTTP_409_CONFLICT,
             detail="Au moins une note PASS est nécessaire pour rejoindre le classement",
         )
-    if missing or score.missing_ects_count:
+    if missing or not score.eligible:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
@@ -896,6 +967,7 @@ def join_leaderboard(
     profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.refresh_recommended_at = None
     profile.updated_at = now
+    _store_published_score(account, profile, score)
 
 
 def update_leaderboard_classification(
@@ -922,6 +994,7 @@ def update_leaderboard_classification(
 def leave_leaderboard(profile: LeaderboardProfile) -> None:
     now = utcnow()
     profile.is_participating = False
+    _clear_published_score(profile)
     profile.ranking_visible_at = None
     profile.left_at = now
     profile.rejoin_after = None
@@ -934,6 +1007,7 @@ def delete_leaderboard_data(
 ) -> None:
     now = utcnow()
     profile.is_participating = False
+    _clear_published_score(profile)
     profile.pseudonym = None
     profile.pseudonym_key = None
     profile.joined_at = None

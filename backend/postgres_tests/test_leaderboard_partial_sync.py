@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.crypto import RecipientPrivateKey, RecipientPrivateKeyring
 from app.database import SessionLocal, engine, utcnow
 from app.main import app
-from app.models import Account, Event, LeaderboardProfile, SyncRequest, UeSetting
+from app.models import AcademicImport, Account, Event, LeaderboardProfile, SyncRequest, UeSetting
 from app.services.imt import (
     ImtFetchError,
     ImtPassClient,
@@ -18,6 +18,7 @@ from app.services.imt import (
     parse_competency_api_payload,
 )
 from app.services.jobs import process_one
+from app.services.sync import finalize_sync_request
 from app.services.sync_worker_credentials import (
     PurposeCredentials,
     SyncWorkerCredentials,
@@ -85,7 +86,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         )
         assert joined.status_code == 201, joined.text
         with SessionLocal.begin() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0030"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0031"
             account = db.get(Account, account_id)
             account.sync_cooldown_until = None
             profile = db.get(LeaderboardProfile, account_id)
@@ -97,6 +98,14 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
                 profile.ranking_visible_at,
             )
             generation = account.ue_metadata_refreshed_at
+        with SessionLocal() as db:
+            batch = db.execute(text("""
+                SELECT sync_request_id, pass_digest, competences_digest, competences_status
+                FROM academic_imports WHERE account_id = :account
+            """), {"account": account_id}).one()
+            assert batch.sync_request_id is None
+            assert len(batch.pass_digest) == len(batch.competences_digest) == 64
+            assert batch.competences_status == "fresh"
         before = client.get("/api/v1/leaderboard").json()
         assert any(entry["is_self"] for entry in before["board"]["entries"])
 
@@ -176,7 +185,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         worker_committed = ThreadEvent()
 
         def before_board_notes(_conn, _cursor, statement, *_args):
-            if "FROM notes" in statement and "notes.account_id IN" in statement:
+            if "JOIN accounts" in statement and "FROM leaderboard_profiles" in statement:
                 board_selected.set()
                 assert worker_committed.wait(timeout=10)
 
@@ -225,7 +234,8 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         assert any(entry["is_self"] for entry in recovered["board"]["entries"])
 
         rows[:] = [_row("ENT130", 2, 5, "A"), _row("MGP210", 3, 2, "A"), base_row]
-        notes.append(PassEntry("NEW111", "Examen", 15, 1, False))
+        published = next(entry for entry in recovered["board"]["entries"] if entry["is_self"])
+        notes.append(PassEntry("NEW111", "Examen", 10, 1, False))
         synchronize()
         with SessionLocal() as db:
             sync = db.scalar(
@@ -235,4 +245,118 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
                 .limit(1)
             )
             assert sync.result["competences"]["state"] == "fresh"
+        retained = client.get("/api/v1/leaderboard").json()
+        assert retained["state"] == "active"
+        entry = next(entry for entry in retained["board"]["entries"] if entry["is_self"])
+        assert (entry["score"], entry["verified_at"]) == (published["score"], published["verified_at"])
+
+        with SessionLocal.begin() as db:
+            account = db.get(Account, account_id)
+            original_promotion = account.promotion_year
+            account.promotion_year = original_promotion + 1
         assert client.get("/api/v1/leaderboard").json()["state"] == "pending"
+        with SessionLocal.begin() as db:
+            db.get(Account, account_id).promotion_year = original_promotion
+
+        rows.append(_row("NEW111", 3, 2, "E"))
+        synchronize()
+        published = client.get("/api/v1/leaderboard").json()
+        entry = next(entry for entry in published["board"]["entries"] if entry["is_self"])
+        assert entry["score"] < 3.93
+
+        with SessionLocal() as db:
+            imports_before = db.scalar(text("SELECT count(*) FROM academic_imports"))
+            changes_before = db.scalar(text("SELECT count(*) FROM academic_changes"))
+        synchronize()
+        with SessionLocal() as db:
+            assert db.scalar(text("SELECT count(*) FROM academic_imports")) == imports_before + 1
+            assert db.scalar(text("SELECT count(*) FROM academic_changes")) == changes_before
+            revisions = db.execute(text("""
+                SELECT revision, previous_digest, revision_digest
+                FROM academic_changes WHERE source = 'competences' AND entity_key = 'SIT130'
+                ORDER BY revision
+            """)).all()
+            assert len(revisions) >= 3
+            assert revisions[0][:2] == (1, None)
+            assert all(
+                next_row[0] == row[0] + 1 and next_row[1] == row[2]
+                for row, next_row in zip(revisions, revisions[1:], strict=False)
+            )
+            imports_before += 1
+
+        published = client.get("/api/v1/leaderboard").json()
+        notes.append(PassEntry("NEW111", "Deuxième examen", 19, 1, False))
+        with SessionLocal.begin() as db:
+            account = db.get(Account, account_id)
+            account.telegram_enabled = True
+            account.encrypted_telegram_token = "synthetic"
+            account.encrypted_telegram_chat_id = "synthetic"
+
+        rollback_injected = False
+
+        def fail_publication(*args, **kwargs):
+            nonlocal rollback_injected
+            if kwargs["status"] == "succeeded":
+                db = args[0]
+                db.flush()
+                assert db.scalar(text("SELECT count(*) FROM academic_imports")) == imports_before + 1
+                assert db.scalar(text("SELECT count(*) FROM academic_changes")) == changes_before + 1
+                assert db.scalar(text("SELECT count(*) FROM notification_outbox")) == 1
+                profile = db.get(LeaderboardProfile, account_id)
+                assert profile.published_score["note_count"] == 5
+                batch = db.get(AcademicImport, profile.published_import_id)
+                assert batch.account_id == account_id and batch.sync_request_id == args[2].id
+                rollback_injected = True
+                raise RuntimeError("synthetic rollback")
+            return finalize_sync_request(*args, **kwargs)
+
+        with patch("app.services.sync.finalize_sync_request", side_effect=fail_publication):
+            synchronize()
+        assert rollback_injected
+        with SessionLocal() as db:
+            assert db.scalar(text("SELECT count(*) FROM academic_imports")) == imports_before
+            assert db.scalar(text("SELECT count(*) FROM academic_changes")) == changes_before
+            assert db.scalar(text("SELECT count(*) FROM notification_outbox")) == 0
+        assert client.get("/api/v1/leaderboard").json()["board"]["entries"] == published["board"]["entries"]
+
+        # An erase which starts while the first score is being published must
+        # clear the projection even if its pre-commit version is still NULL.
+        projection_fields = (
+            "published_import_id", "published_score", "published_verified_at",
+            "published_segment", "published_score_blocked",
+        )
+        with SessionLocal.begin() as db:
+            profile = db.get(LeaderboardProfile, account_id)
+            snapshot = {field: getattr(profile, field) for field in projection_fields}
+            for field in projection_fields:
+                setattr(profile, field, None)
+        erase_read = ThreadEvent()
+
+        def before_erase_read(_conn, _cursor, statement, *_args):
+            if "FROM leaderboard_profiles" in statement and "FOR UPDATE" in statement:
+                erase_read.set()
+
+        def after_erase_read(_conn, _cursor, statement, *_args):
+            if "FROM leaderboard_profiles" in statement and "FOR UPDATE" not in statement:
+                erase_read.set()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with SessionLocal.begin() as db:
+                profile = db.get(LeaderboardProfile, account_id, with_for_update=True)
+                for field, value in snapshot.items():
+                    setattr(profile, field, value)
+                db.flush()
+                event.listen(engine, "before_cursor_execute", before_erase_read)
+                event.listen(engine, "after_cursor_execute", after_erase_read)
+                try:
+                    erasing = executor.submit(
+                        client.delete, "/api/v1/leaderboard/data", headers=_headers(client),
+                    )
+                    assert erase_read.wait(timeout=10)
+                finally:
+                    event.remove(engine, "before_cursor_execute", before_erase_read)
+                    event.remove(engine, "after_cursor_execute", after_erase_read)
+            assert erasing.result(timeout=10).status_code == 200
+        with SessionLocal() as db:
+            profile = db.get(LeaderboardProfile, account_id)
+            assert all(getattr(profile, field) is None for field in projection_fields)

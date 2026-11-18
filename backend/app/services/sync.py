@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.database import SessionLocal, utcnow
 from app.limits import MAX_ARCHIVED_PASS_NOTES_PER_ACCOUNT, MAX_UE_SETTINGS_PER_ACCOUNT
 from app.models import Account, Note, SyncRequest, UeSetting
+from app.services.academic_import import record_academic_import
 from app.services.autonomous_sync_credentials import AutonomousSyncCredentialError
 from app.services.autonomous_sync_schedule import (
     reconcile_autonomous_schedule_state,
@@ -44,6 +45,7 @@ from app.services.leaderboard import (
     apply_detected_campus,
     apply_official_identity,
     normalize_detected_campus,
+    preserve_legacy_publication,
     reconcile_participating_leaderboard_basis,
 )
 from app.services.pass_gateway import PassAccessRejected, perform_sync_operation
@@ -691,7 +693,10 @@ def execute_sync_request(
                     "Actualisation automatique non autorisée ou non échue"
                 )
 
+            authority_locked = False
+
             def lock_domain_authority() -> None:
+                nonlocal authority_locked
                 current_account, current_request = _lock_sync_rows(db, account_id, request_id, claim)
                 if (
                     current_account is None or current_request is None
@@ -699,6 +704,7 @@ def execute_sync_request(
                     or current_account.sync_active_request_id != request_id
                 ):
                     raise JobClaimLost("Sync domain authority changed")
+                authority_locked = True
 
             gateway = perform_sync_operation(
                 db=db,
@@ -711,8 +717,11 @@ def execute_sync_request(
                 sync_request_id=request.id,
                 lock_domain_authority=lock_domain_authority,
             )
+            if not authority_locked:
+                lock_domain_authority()
             if account.is_disabled:
                 raise PermissionError("Compte désactivé")
+            preserve_legacy_publication(db, account)
             result = apply_pass_entries(db, account, gateway.entries, actor=request.actor)
             apply_pass_profile(account, gateway.profile)
             stats = gateway.competency_diagnostics or CompetencyDiagnostics()
@@ -752,7 +761,17 @@ def execute_sync_request(
                     UeSetting.metadata_refreshed_at.is_not(None),
                 )):
                     setting.metadata_refreshed_at = None
-            leaderboard_basis_result = reconcile_participating_leaderboard_basis(db, account)
+            import_id = record_academic_import(
+                db,
+                account_id=account.id,
+                recorded_at=account.last_successful_sync_at,
+                sync_request_id=request.id,
+                competences_status=competency_state,
+                imported_codes={ue_code(entry.ue_code) for entry in gateway.competency_ues or []},
+            )
+            leaderboard_basis_result = reconcile_participating_leaderboard_basis(
+                db, account, import_id=import_id,
+            )
             if leaderboard_basis_result != "unchanged":
                 record_event(
                     db,
@@ -768,8 +787,6 @@ def execute_sync_request(
             )
             if result["changed"]:
                 emit_cohort_pulse(db, account)
-            if account.leaderboard_profile is not None:
-                account.leaderboard_profile.refresh_recommended_at = None
             account.auto_sync_paused_reason = None
             account.auto_sync_paused_at = None
             if notify:
