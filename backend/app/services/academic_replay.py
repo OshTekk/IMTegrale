@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.calculations import clean_text, ue_code
 from app.models import AcademicChange, AcademicImport, Account, LeaderboardProfile
+from app.services.academic_archive import ACADEMIC_PARSER_VERSION, open_academic_archive
 from app.services.academic_import import canonical_digest, record_academic_import
 from app.services.imt import (
     MAX_COMPETENCY_UES,
@@ -34,7 +35,7 @@ from app.services.leaderboard import (
 )
 from app.services.sync import apply_competency_import, apply_pass_entries, pass_source_key
 
-PARSER_VERSION = "1"
+PARSER_VERSION = ACADEMIC_PARSER_VERSION
 HUB_SECTIONS = ("ues", "blocs", "acquis")
 HUB_CODES = re.compile(r"[A-Z0-9][A-Z0-9._-]{0,79}")
 BLOCK_STATUSES = {
@@ -146,17 +147,51 @@ def _parse_hub(content: bytes | None) -> HubCapture:
 def read_replay_batch(
     pass_path: Path, hub_path: Path | None, *, captured_at: str, complete_pass: bool, parser_version: str,
 ) -> ReplayBatch:
+    return _build_replay_batch(
+        _read_fixture(pass_path, MAX_EXPORT_BYTES),
+        _read_fixture(hub_path, MAX_HUB_RESULTS_BYTES) if hub_path is not None else None,
+        captured_at=captured_at, complete_pass=complete_pass, parser_version=parser_version,
+    )
+
+
+def read_archived_replay_batch(
+    pass_path: Path, hub_path: Path | None, identity: Path, *, complete_pass: bool,
+) -> ReplayBatch:
+    exported = open_academic_archive(pass_path, identity)
+    hub = open_academic_archive(hub_path, identity) if hub_path is not None else None
+    origin = exported.metadata
+    if origin["source"] != "pass" or (
+        hub is not None and (
+            hub.metadata["source"] != "hub"
+            or hub.metadata["operation_id"] != origin["operation_id"]
+            or hub.metadata["parser_version"] != origin["parser_version"]
+            or hub.metadata["captured_at"] < origin["captured_at"]
+        )
+    ):
+        raise ValueError("Les captures doivent appartenir à la même opération académique")
+    batch = _build_replay_batch(
+        exported.body.decode(origin["encoding"]).encode("utf-8"),
+        b'{"ues":' + hub.body + b'}' if hub is not None else None,
+        captured_at=origin["captured_at"], complete_pass=complete_pass,
+        parser_version=origin["parser_version"],
+    )
+    batch.result["archives"] = [origin] if hub is None else [origin, hub.metadata]
+    return batch
+
+
+def _build_replay_batch(
+    pass_content: bytes, hub_content: bytes | None, *,
+    captured_at: str, complete_pass: bool, parser_version: str,
+) -> ReplayBatch:
     if parser_version != PARSER_VERSION:
         raise ValueError("Version du parseur de rejeu inconnue")
     observed_at = datetime.fromisoformat(captured_at)
     if observed_at.utcoffset() is None:
         raise ValueError("L’horodatage de capture doit inclure un fuseau")
     observed_at = observed_at.astimezone(UTC)
-    pass_content = _read_fixture(pass_path, MAX_EXPORT_BYTES)
     pass_entries = parse_pass_export(pass_content.decode("utf-8"))
     if not pass_entries:
         raise ValueError("La fixture PASS ne contient aucune note reconnue")
-    hub_content = _read_fixture(hub_path, MAX_HUB_RESULTS_BYTES) if hub_path is not None else None
     hub = _parse_hub(hub_content)
     captures = {
         "pass_sha256": hashlib.sha256(pass_content).hexdigest(),
@@ -185,7 +220,7 @@ def read_replay_batch(
     return ReplayBatch(observed_at, complete_pass, pass_entries, hub, result)
 
 
-def _validate_database(db: Session, environment: str) -> None:
+def validate_replay_database(db: Session, environment: str) -> None:
     bind = db.get_bind()
     url = bind.url
     host = url.query.get("host")
@@ -240,7 +275,7 @@ def replay_academic_batch(
     db: Session, *, account_id: str, batch: ReplayBatch, environment: str,
 ) -> dict:
     """Plan or apply a synthetic replay inside the caller's transaction."""
-    _validate_database(db, environment)
+    validate_replay_database(db, environment)
     account = db.get(Account, account_id, populate_existing=True, with_for_update=True)
     if (
         account is None or account.is_disabled

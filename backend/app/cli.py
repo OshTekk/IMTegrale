@@ -109,12 +109,17 @@ def main() -> None:
         "academic-replay", help="Comparer des captures académiques synthétiques",
     )
     academic_replay.add_argument("--account", required=True)
-    academic_replay.add_argument("--pass-html", type=Path, required=True)
+    pass_source = academic_replay.add_mutually_exclusive_group(required=True)
+    pass_source.add_argument("--pass-html", type=Path)
+    pass_source.add_argument("--pass-archive", type=Path)
     academic_replay.add_argument("--hub-json", type=Path)
-    academic_replay.add_argument("--captured-at", required=True)
-    academic_replay.add_argument("--parser-version", required=True)
+    academic_replay.add_argument("--hub-archive", type=Path)
+    academic_replay.add_argument("--age-identity", type=Path)
+    academic_replay.add_argument("--captured-at")
+    academic_replay.add_argument("--parser-version")
     academic_replay.add_argument("--partial-pass", action="store_true")
     academic_replay.add_argument("--apply", action="store_true")
+    subparsers.add_parser("academic-archive-prune", help="Effacer les captures académiques expirées")
     operational_sequence = subparsers.add_parser("operational-sequence")
     operational_sequence.add_argument(
         "mode",
@@ -174,15 +179,36 @@ def main() -> None:
     settings.validate_for_runtime(_runtime_role(args.command, getattr(args, "kind", None)))
 
     if args.command == "academic-replay":
-        from app.services.academic_replay import read_replay_batch, replay_academic_batch
+        from app.services.academic_archive import AcademicArchiveError
+        from app.services.academic_replay import (
+            read_archived_replay_batch,
+            read_replay_batch,
+            replay_academic_batch,
+            validate_replay_database,
+        )
         from app.services.imt import ImtFetchError
 
         try:
-            batch = read_replay_batch(
-                args.pass_html, args.hub_json, captured_at=args.captured_at,
-                complete_pass=not args.partial_pass, parser_version=args.parser_version,
-            )
             with SessionLocal() as db:
+                if args.pass_archive is not None:
+                    if args.age_identity is None or any((
+                        args.hub_json, args.captured_at, args.parser_version,
+                    )):
+                        raise ValueError("L’archive requiert une identité age et sa propre provenance")
+                    validate_replay_database(db, settings.environment)
+                    batch = read_archived_replay_batch(
+                        args.pass_archive, args.hub_archive, args.age_identity,
+                        complete_pass=not args.partial_pass,
+                    )
+                else:
+                    if any((args.age_identity, args.hub_archive)) or not all((
+                        args.captured_at, args.parser_version,
+                    )):
+                        raise ValueError("Indiquer l’horodatage et la version des fixtures en clair")
+                    batch = read_replay_batch(
+                        args.pass_html, args.hub_json, captured_at=args.captured_at,
+                        complete_pass=not args.partial_pass, parser_version=args.parser_version,
+                    )
                 report = replay_academic_batch(
                     db, account_id=args.account, batch=batch, environment=settings.environment,
                 )
@@ -190,10 +216,20 @@ def main() -> None:
                     db.commit()
                 else:
                     db.rollback()
-        except (ValueError, OSError, ImtFetchError) as exc:
+        except (ValueError, OSError, ImtFetchError, AcademicArchiveError) as exc:
             parser.error(str(exc))
         report["mode"] = "apply" if args.apply else "dry-run"
         print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    elif args.command == "academic-archive-prune":
+        from app.services.academic_archive import AcademicArchiveError, purge_academic_archive
+
+        if settings.academic_archive_dir is None:
+            parser.error("Le répertoire de capture académique doit être configuré")
+        try:
+            removed = purge_academic_archive(settings.academic_archive_dir)
+            print(json.dumps({"expired_captures_removed": removed}))
+        except AcademicArchiveError as exc:
+            parser.error(str(exc))
     elif args.command == "serve":
         uvicorn.run(
             "app.main:app",

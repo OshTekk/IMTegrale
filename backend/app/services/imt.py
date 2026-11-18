@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import html as html_lib
 import logging
 import math
@@ -12,10 +13,20 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from http.cookies import CookieError, SimpleCookie
+from typing import Literal
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from uuid import uuid4
 
 import requests
 from bs4 import BeautifulSoup, SoupStrainer
+
+from app.config import get_settings
+from app.services.academic_archive import (
+    SOURCE_MEDIA,
+    AcademicArchiveError,
+    capture_academic_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +87,10 @@ class ImtAuthenticationError(ImtError):
 
 class ImtFetchError(ImtError):
     pass
+
+
+class ImtAcademicCaptureError(ImtFetchError):
+    """An academic response did not pass the required capture boundary."""
 
 
 class ImtCompetencySessionRequired(ImtFetchError):
@@ -226,6 +241,7 @@ class ImtPassClient:
         self.session.trust_env = False
         self.session.headers.update({"User-Agent": USER_AGENT})
         self._operation_depth = 0
+        self._capture_operation_id = ""
         self._deadline = 0.0
         self._operation_bytes = 0
         self._request_count = 0
@@ -247,6 +263,7 @@ class ImtPassClient:
     def _operation(self) -> Iterator[None]:
         root_operation = self._operation_depth == 0
         if root_operation:
+            self._capture_operation_id = uuid4().hex
             self._deadline = time.monotonic() + max(45, self.timeout_seconds * 3)
             self._operation_bytes = 0
             self._request_count = 0
@@ -685,7 +702,7 @@ class ImtPassClient:
             return self.fetch_entries_authenticated(
                 include_profile=include_profile,
                 include_competencies=include_competencies,
-                competency_credentials=(username, password) if include_competencies else None,
+                competency_credentials=(username, password),
             )
 
     def prime_competency_session(self, username: str, password: str) -> None:
@@ -696,6 +713,51 @@ class ImtPassClient:
             response = self._get(COMPETENCIES_HOME_URL)
             self._complete_hub_sso(response, (username, password))
             self.last_competency_succeeded = True
+
+    def _capture_academic_response(
+        self, response: requests.Response, expected_url: str, *, source: Literal["pass", "hub"],
+        secrets: tuple[str, ...] = (),
+    ) -> None:
+        settings = get_settings()
+        directory, recipient = settings.academic_archive_dir, settings.academic_archive_recipient
+        if directory is None and recipient is None:
+            return
+        media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().casefold()
+        json_type = media_type.endswith("+json") and media_type.startswith("application/")
+        if (
+            directory is None or not recipient or response.status_code != 200 or response.url != expected_url
+            or (media_type != SOURCE_MEDIA[source] and not (source == "hub" and json_type))
+        ):
+            raise ImtAcademicCaptureError("Réponse ou configuration de capture académique non admissible")
+        try:
+            protected = SimpleCookie()
+            cookie_header = response.headers.get("Set-Cookie")
+            if cookie_header:
+                protected.load(cookie_header)
+            request_headers = response.request.headers if response.request is not None else {}
+            if request_cookie := request_headers.get("Cookie"):
+                request_cookies = SimpleCookie()
+                request_cookies.load(request_cookie)
+                secrets += tuple(
+                    cookie.value for cookie in request_cookies.values() if cookie.value
+                )
+            if authorization := request_headers.get("Authorization", "").strip():
+                secrets += (authorization, authorization.split()[-1])
+            secrets += tuple(cookie.value for cookie in self.session.cookies if cookie.value)
+            secrets += tuple(cookie.value for cookie in protected.values() if cookie.value)
+            secrets += tuple(
+                value for key, value in parse_qsl(urlsplit(expected_url).query)
+                if value and re.search(r"(?i)ticket|token|session|auth", key)
+            )
+            encoding = "utf-8"
+            if source == "pass":
+                encoding = codecs.lookup(response.encoding or response.apparent_encoding or "utf-8").name
+            capture_academic_response(
+                directory, recipient, source=source, operation_id=self._capture_operation_id,
+                body=response.content, encoding=encoding, secrets=secrets,
+            )
+        except (AcademicArchiveError, LookupError, CookieError):
+            raise ImtAcademicCaptureError("Capture académique requise indisponible") from None
 
     def fetch_entries_authenticated(
         self,
@@ -737,6 +799,10 @@ class ImtPassClient:
                 content_type = exported.headers.get("Content-Type", "text/html").lower()
                 if "text/html" not in content_type:
                     raise ImtFetchError("PASS a renvoyé un format d'export inattendu")
+                self._capture_academic_response(
+                    exported, export_url, source="pass",
+                    secrets=(competency_credentials[1],) if competency_credentials else (),
+                )
                 entries = parse_pass_export(exported.text)
             except ImtError:
                 raise
@@ -762,6 +828,8 @@ class ImtPassClient:
                         credentials=competency_credentials,
                     )
                     self.last_competency_succeeded = True
+                except ImtAcademicCaptureError:
+                    raise
                 except (ImtError, requests.RequestException) as exc:
                     self.last_competency_reauth_required = isinstance(exc, ImtCompetencySessionRequired)
                     _log_competency_error("COMPETENCES metadata could not be refreshed", exc)
@@ -958,6 +1026,11 @@ class ImtPassClient:
                     headers=api_headers,
                     allowed_origins={HUB_ORIGIN},
                     max_bytes=MAX_HUB_RESULTS_BYTES,
+                )
+                self._ensure_success(results_response)
+                self._capture_academic_response(
+                    results_response, results_url, source="hub",
+                    secrets=(token, xsrf_token or "", credentials[1] if credentials else ""),
                 )
                 results_payload = self._hub_json(results_response, label="les résultats d'UE")
                 entries = parse_competency_api_payload(

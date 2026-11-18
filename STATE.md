@@ -1,26 +1,27 @@
-# STATE — Phase 1.2, rejeu académique déterministe
+# STATE — Phase 1.2, capture académique chiffrée
 
 ## État actuel et commits certifiés
 
-- Branche `codex/phase1-leaderboard-integration`, depuis l’intégration auditée `23fc80c`. Provenance, journal immuable et publication atomique livrés localement à `2ed4284`. Preuves et droits PostgreSQL dans `2ed4284:STATE.md`.
-- Le commit qui porte cet état ajoute `botnote academic-replay` sur le schéma 0031. PASS utilise son parseur HTML et les UE HUB leur parseur JSON existant. Les blocs et acquis de l’enveloppe synthétique alimentent le même journal.
-- La livraison de `d4c6ac0` sur PostgreSQL 0029 demeure en attente d’une décision dédiée. Aucun accès à CT105, recherche de reçus, CI distante ou déploiement.
+- Branche `codex/phase1-leaderboard-integration`, depuis l’intégration auditée `23fc80c`. Journal et publication atomique en `2ed4284`. Rejeu déterministe préparé en `3e19de3`. Preuves antérieures dans ces commits.
+- Le commit qui porte cet état ajoute la capture age avant parsing des exports PASS HTML4.0 et des réponses HUB `resultat_ue`, ainsi que leur rejeu avec `botnote academic-replay` sur le schéma 0031.
+- Les documents et fixtures du dépôt attestent l’export PASS HTML4.0. Aucun flux structuré autorisé attesté localement. Le parseur HTML existant reste en service.
+- Livraison de `d4c6ac0` sur PostgreSQL 0029 en attente d’une décision dédiée. Aucun accès à CT105 ni aux portails réels, recherche de reçus, CI distante ou déploiement.
 
 ## Qualification locale
 
-- Preuves sous `tmp/phase12-academic-replay/` dans le workspace principal. `red.log` reproduit l’absence du rejeu sur `2ed4284`. Les journaux des cycles précédents conservent les problèmes de sortie JSON et de fuseau de la fixture.
-- Les rapports `diff-a-blanc.json` et `diff-a-blanc-conteste.json` couvrent une importation complète et un crédit contesté dans un lot partiel. Deux diffs à blanc du même lot sont identiques et le second rejeu appliqué n’ajoute ni import, ni révision, ni notification.
-- Qualification sur PostgreSQL 15, socket Unix privé, TCP désactivé, données synthétiques. Les tests couvrent rejeux concurrents, référence de bloc, omissions partielles, rétablissement après contestation, rollback et refus des connexions distantes.
+- Preuves sous `tmp/phase12-academic-archive/` dans le workspace principal. `pass-format-audit.log` consigne la lecture locale. `red.log` contient les six échecs initiaux attendus.
+- PostgreSQL 15, socket Unix privé, TCP désactivé et données synthétiques. La qualification vérifie la capture avant parseur, l’exclusion SSO et secrets, le blocage des écritures sur échec de capture, l’expiration J+30 et la rotation.
+- `replay-proof.json` retrace la capture, le déchiffrement autorisé et le rejeu. Deux exécutions du même lot conservent un import et quatre révisions sans notification.
 
-- 119 tests PostgreSQL et 1 286 tests backend réussis. Ruff et revue indépendante PASS (`reviewer-final.log`). L’injection après écriture confirme le rollback des notes, révisions, score, outbox et séquence. Arrêt et suppression du cluster confirmés (`cleanup.log`).
+- Qualification finale avec age 1.3.2. 132 tests PostgreSQL et 1 286 tests backend réussis. Ruff et revue indépendante PASS (`reviewer-final.log`). Le rouge du cookie court et les preuves de purge par propriétaire ont été conservés. Arrêt du cluster et suppression des données synthétiques confirmés (`cleanup.log`).
 
 ## Pièges et invariants
 
-- Le rejeu exige l’environnement test, une base `_test` et un compte actif `@example.test`. Le diff à blanc annule la transaction et n’avance pas les séquences. La version du parseur et l’horodatage UTC font partie du SHA-256 du lot.
-- Une capture PASS déclarée partielle conserve les notes absentes et la date du dernier score complet. Une contestation des ECTS maintient le score privé jusqu’à vérification. Les blocs et acquis absents d’un lot restent dans le journal.
-- La clé d’import lie le compte et le lot versionné. Les rejeux concurrents se sérialisent par verrouillage compte → profil. Les workers de synchronisation conservent la garde du claim avant ces verrous.
+- Les réponses admises sont les seuls corps d’export PASS et de résultats UE HUB. Aucun en-tête, URI, échange d’authentification ou clé privée dans l’archive. Les identités age natives restent hors ligne.
+- L’archive n’est publiée qu’après écriture chiffrée et synchronisation du fichier et du répertoire. L’échec remonte au worker et interrompt l’import gardé avant ses écritures de publication.
+- La capture reste inactive avec les deux réglages absents. Le refus de rejeu à J+30 est exact. Le scheduler et le worker sync purgent les répertoires configurés, et les anciennes clés restent disponibles hors ligne jusqu’à expiration de leur dernière capture.
 - Budgets historiques intacts. PCT, W17, CI et Linux composants à 3/3. Registre de livraison à 9/9.
 
 ## Prochain jalon
 
-- Poursuivre l’ADR avec la vérification d’un flux PASS structuré autorisé et la capture des réponses académiques admissibles en vue du rejeu hors réseau. Garder la promotion sur 0029 dans son circuit de décision dédié.
+- Poursuivre l’isolation du web et la première connexion asynchrone de l’ADR. Garder la promotion 0029 dans son circuit de décision dédié.

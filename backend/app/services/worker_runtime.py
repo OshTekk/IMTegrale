@@ -128,6 +128,14 @@ def scheduler_cycle() -> dict[str, int]:
     }
 
 
+def _prune_configured_archive() -> None:
+    from app.services.academic_archive import purge_academic_archive
+
+    directory = get_settings().academic_archive_dir
+    if directory is not None:
+        purge_academic_archive(directory)
+
+
 def maintenance_cycle() -> None:
     from app.services.calendar_feed import cleanup_fetch_attempts
     from app.services.pass_gateway import cleanup_operational_data
@@ -135,6 +143,7 @@ def maintenance_cycle() -> None:
     cleanup_operational_data()
     cleanup_fetch_attempts()
     cleanup_durable_state()
+    _prune_configured_archive()
 
 
 def run_worker(
@@ -234,7 +243,17 @@ def _run_worker(
                 stop.wait(interval)
             return
 
+        next_archive_cleanup_at = utcnow()
         while not stop.is_set():
+            if kind == "sync" and utcnow() >= next_archive_cleanup_at:
+                try:
+                    _prune_configured_archive()
+                except Exception as exc:
+                    logger.error(
+                        "academic_archive_retention_failed",
+                        extra={"worker_kind": kind, "error_type": type(exc).__name__},
+                    )
+                next_archive_cleanup_at = utcnow() + MAINTENANCE_INTERVAL
             try:
                 processed = (
                     process_one(kind, sync_runtime=sync_runtime)
