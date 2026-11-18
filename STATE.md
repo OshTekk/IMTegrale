@@ -1,7 +1,6 @@
-# STATE — 17 novembre 2026
+# STATE — 18 novembre 2026
 ## Objectif
-Livrer 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1, puis observer ENT130 S6/A/5 et 61 ECTS par sync normale.
-Production NON DÉPLOYÉE. M1 actif après refus de la préparation à froid le 17 novembre. Cinq processus préservés, quatre heartbeats ok, mTLS live/ready 200 (4.8.0).
+Production active sur 2cccdcbacb29bdc2f49cc2bce918e409a10ad5f1 (4.8.0), Python 3.11.18, schéma 0029. Cinq processus prouvés, quatre heartbeats ok et sondes mTLS live/ready HTTP 200. Activation et preuves réelles auditées PASS.
 
 ## État et preuves
 - Base M1 : 1805eceb5763e8e59d621924a0a8ab252a337ccc ; runtime système 3.11.2 et schéma 0029 vérifiés.
@@ -33,11 +32,14 @@ Production NON DÉPLOYÉE. M1 actif après refus de la préparation à froid le 
 - Aucune migration, bascule de workers, réouverture d'admission ou résolution PG préparée.
 - PASS source/diagnostic/maintenance ne qualifie jamais une exécution applicative.
 - Après interruption : arrêt/démontage indépendants et Actions enabled=false ; UNKNOWN impose confinement.
-- Dump frais et restauration isolée obligatoires avant production ; budget sauvegarde/restauration consommé avec succès à 3/3.
+- Dump frais et restauration isolée obligatoires avant production ; budget sauvegarde/restauration consommé avec succès à 4/4.
+
+## Reprise du 18 novembre
+- Préparateur privé 4356966 : identité de l’alias PostgreSQL vérifiée sur cible, sceau strict, 54 tests et audit PASS. Reprise des cinq gardes existants, absence de transaction et santé M1 vérifiées.
+- Cycle 4/4 autorisé, restauration hors réseau PASS. Dump et restauration liés par f2b1821eb7b3302c14b9bafa70c1f42ab61fd9ca9fb08daf96061db1895b3dda. Trois cycles précédents conservés.
+- Données isolées retirées avant retour du net0 original. CT203 arrêté et démonté, Actions false. Aucune dérive, dump âgé de 264,29 s à la bascule.
+- Preuves privées production-trial9-20261117/resume-20261118/REPRISE-PRODUCTION.md.
 
 ## Prochain jalon
-- Restauration hors réseau PASS cycle 3/3, schéma 0029, zéro enveloppe. SHA chiffré commun 21d5f6d3, données temporaires retirées, audit réel PASS.
-- Net0 rétabli à l’octet, CT203 arrêté/démonté, Actions false et qualification 9/9 inchangée.
-- M1 revalidé, dump frais sans dérive avant préparation. Préparation CT105 REFUSÉE seal_database_scope, alias /var/run/postgresql non normalisé.
-- Artefacts et cinq gardes inactifs présents, aucun sceau/transaction ni activation. Garde check-start retourne 0. Ent130 et ECTS non mesurés.
-- Preuves privées production-trial9-20261117/RESTAURATION-HORS-RESEAU.md. Reprise conditionnée à une préparation scellée auditée et à une preuve de fraîcheur applicable.
+- Sync manuelle : erreur réseau PASS sans statut HTTP. Sync automatique réussie à 08:01 ; UI après succès : ENT130 sans semestre, A calculé depuis PASS, ECTS indisponibles, 56 ECTS validés.
+- Écart fonctionnel à investiguer sur la résolution de la donnée officielle ENT130. Phase 2 reste hors livraison.
