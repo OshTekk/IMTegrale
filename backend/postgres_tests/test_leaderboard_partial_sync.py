@@ -85,7 +85,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         )
         assert joined.status_code == 201, joined.text
         with SessionLocal.begin() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0029"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0030"
             account = db.get(Account, account_id)
             account.sync_cooldown_until = None
             profile = db.get(LeaderboardProfile, account_id)
