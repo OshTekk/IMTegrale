@@ -29,10 +29,10 @@ Production CT105 active sur 39b9e2e710c3e89f565c98ef60581f2b521bce44. Cinq proce
 - PASS source/diagnostic/maintenance ne qualifie jamais une exécution applicative.
 - Après interruption : arrêt/démontage indépendants et Actions enabled=false ; UNKNOWN impose confinement.
 - Dump frais et restauration isolée obligatoires avant production. Les quatre cycles historiques sont conservés. Le cycle 5 autorisé a passé et son reçu est séparé.
-## Reprise du 18 novembre
+## Reprise du 18 novembre et prochain jalon
 - Préparateur privé 4356966 : identité de l’alias PostgreSQL vérifiée sur cible, sceau strict, 54 tests et audit PASS. Reprise des cinq gardes existants, absence de transaction et santé M1 vérifiées.
 - Cycle 4/4 autorisé, restauration hors réseau PASS, dump lié par f2b1821eb7b3302c14b9bafa70c1f42ab61fd9ca9fb08daf96061db1895b3dda. Trois cycles précédents conservés. Données retirées avant retour de net0, CT203 arrêté/démonté, Actions false. Dump âgé de 264,29 s à la bascule.
-- Preuves privées production-trial9-20261117/resume-20261118/REPRISE-PRODUCTION.md.
+- Preuves privées production-trial9-20261117/resume-20261118/REPRISE-PRODUCTION.md. Phase 1.3 (`4be805e`) en attente d’une décision distincte, après preuves cible, migration et restauration. Relevé local dans `docs/decisions/phase-1.3-mise-en-service.md`. Capture inactive, circuit 0029 de `d4c6ac0` séparé et budgets historiques intacts.
 ## Correctif résultats officiels
 - SHA actif revérifié 2cccdcbacb29b. Source propriétaire vérifiée pour les deux UE. Le lot COMPETENCES des syncs 08:01 et 08:46 est rejeté sur les ECTS prévus, avec dernière génération officielle au 16 octobre. PASS importé, tableau à 56 ECTS.
 - Candidat 54b85570a0d4373baaa65e1cd1b1d93025bfd89e ; 1188 tests, reviewer PASS, six jobs CI 44266894014 et artefact PASS. Actions false. Phase 2 séparée.
