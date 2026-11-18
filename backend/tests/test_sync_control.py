@@ -189,7 +189,7 @@ def test_partial_official_import_keeps_prior_values_and_reports_source_status(
         "missing_semester": 0,
     }
     by_code = {ue["code"]: ue for ue in partial["ues"]}
-    assert by_code["ABC123"]["metadata_refreshed_at"] == previous["metadata_refreshed_at"]
+    assert by_code["ABC123"]["metadata_refreshed_at"] is None
     assert by_code["ABC123"]["grade"] == "C"
     assert by_code["DEF234"]["grade_source"] == "competences"
     assert by_code["DEF234"]["earned_credits_ects"] == 3

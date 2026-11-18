@@ -5,6 +5,7 @@ import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from math import isfinite
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -74,8 +75,8 @@ def _basis_is_current(account: Account, profile: LeaderboardProfile | None) -> b
     return bool(
         profile
         and profile.score_ects_basis
-        and metadata_at is not None
-        and ensure_utc(profile.score_basis_updated_at) == metadata_at
+        and profile.score_basis_updated_at is not None
+        and (metadata_at is None or ensure_utc(profile.score_basis_updated_at) == metadata_at)
     )
 
 
@@ -342,19 +343,17 @@ def _official_ects_basis(
             )
         )
     }
-    generation_at = ensure_utc(account.ue_metadata_refreshed_at)
     basis: dict[str, float] = {}
     missing: list[str] = []
     for code in ordered_codes:
         setting = settings.get(code)
         value = setting.credits_ects if setting is not None else None
-        official_and_current = bool(
+        verified = bool(
             setting
             and setting.metadata_source == "competences"
-            and generation_at is not None
-            and ensure_utc(setting.metadata_refreshed_at) == generation_at
+            and setting.metadata_refreshed_at is not None
         )
-        if not official_and_current or value is None or float(value) <= 0:
+        if not verified or value is None or not isfinite(value) or not 0 < value <= 60:
             missing.append(code)
         else:
             basis[code] = round(float(value), 2)
@@ -399,14 +398,14 @@ def refresh_leaderboard_score_basis(
     if not _has_current_consent(profile):
         raise ValueError("Le consentement au classement doit être renouvelé")
     basis, missing = _official_ects_basis(db, account)
-    if missing:
+    if not basis or missing:
         raise ValueError(
             "Les ECTS officiels COMPETENCES doivent être à jour avant l'actualisation : "
             + ", ".join(missing)
         )
     now = utcnow()
     profile.score_ects_basis = basis
-    profile.score_basis_updated_at = account.ue_metadata_refreshed_at
+    profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.updated_at = now
 
 
@@ -429,21 +428,27 @@ def _reset_participation_for_reconsent(
 
 
 def reconcile_participating_leaderboard_basis(db: Session, account: Account) -> str:
-    profile = _profile_for(db, account)
-    if profile is None or not profile.is_participating:
+    db.flush()
+    profile = db.get(LeaderboardProfile, account.id, populate_existing=True, with_for_update=True)
+    if (
+        profile is None
+        or not profile.is_participating
+        or not _has_current_consent(profile)
+        or profile.suspended_at is not None
+        or account.is_disabled
+    ):
         return "unchanged"
-    now = utcnow()
-    if not _has_current_consent(profile):
-        _reset_participation_for_reconsent(profile, now=now)
-        return "withdrawn"
     basis, missing = _official_ects_basis(db, account)
-    if missing:
-        _reset_participation_for_reconsent(profile, now=now)
-        return "withdrawn"
+    if not basis or missing:
+        if profile.score_basis_updated_at is None:
+            return "unchanged"
+        profile.score_basis_updated_at = None
+        return "pending"
+    if profile.score_ects_basis == basis and _basis_is_current(account, profile):
+        return "unchanged"
     profile.score_ects_basis = basis
-    profile.score_basis_updated_at = account.ue_metadata_refreshed_at
+    profile.score_basis_updated_at = account.ue_metadata_refreshed_at or utcnow()
     profile.refresh_recommended_at = None
-    profile.updated_at = now
     return "refreshed"
 
 
@@ -509,8 +514,10 @@ def _state_for(account: Account, profile: LeaderboardProfile | None, now: dateti
     if profile.suspended_at is not None:
         return "suspended"
     if profile.is_participating:
-        if not _has_current_consent(profile) or not _basis_is_current(account, profile):
+        if not _has_current_consent(profile):
             return "not_joined"
+        if not _basis_is_current(account, profile):
+            return "pending"
         visible_at = ensure_utc(profile.ranking_visible_at)
         return "active" if visible_at is not None and visible_at <= now else "pending"
     return "not_joined"
@@ -653,8 +660,11 @@ def board_view(
         LeaderboardProfile.score_ects_basis.is_not(None),
         LeaderboardProfile.consent_version == LEADERBOARD_CONSENT_VERSION,
         LeaderboardProfile.consent_at.is_not(None),
-        Account.ue_metadata_refreshed_at.is_not(None),
-        LeaderboardProfile.score_basis_updated_at == Account.ue_metadata_refreshed_at,
+        LeaderboardProfile.score_basis_updated_at.is_not(None),
+        (
+            Account.ue_metadata_refreshed_at.is_(None)
+            | (LeaderboardProfile.score_basis_updated_at == Account.ue_metadata_refreshed_at)
+        ),
         Account.is_disabled.is_(False),
         Account.official_first_name.is_not(None),
         Account.official_last_name.is_not(None),
@@ -817,6 +827,8 @@ def join_leaderboard(
     *,
     consent_version: str,
 ) -> None:
+    # Join and synchronization use the same account → profile lock order.
+    db.refresh(account, with_for_update=True)
     if consent_version != LEADERBOARD_CONSENT_VERSION:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -860,7 +872,7 @@ def join_leaderboard(
                 "avant de rejoindre le classement"
             ),
         )
-    profile = _profile_for(db, account)
+    profile = db.get(LeaderboardProfile, account.id, populate_existing=True, with_for_update=True)
     if profile is None:
         profile = LeaderboardProfile(account_id=account.id)
         db.add(profile)
@@ -868,9 +880,7 @@ def join_leaderboard(
     now = utcnow()
     if profile.suspended_at is not None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Participation suspendue")
-    if profile.is_participating and (
-        not _has_current_consent(profile) or not _basis_is_current(account, profile)
-    ):
+    if profile.is_participating and not _has_current_consent(profile):
         _reset_participation_for_reconsent(profile, now=now)
     if profile.is_participating:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Participation déjà active")
@@ -883,7 +893,7 @@ def join_leaderboard(
     profile.consent_at = now
     profile.verification_status = "review" if account.classification_review_required else "standard"
     profile.score_ects_basis = basis
-    profile.score_basis_updated_at = account.ue_metadata_refreshed_at
+    profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.refresh_recommended_at = None
     profile.updated_at = now
 

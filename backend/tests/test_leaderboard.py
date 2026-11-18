@@ -674,7 +674,7 @@ def test_omitted_official_result_preserves_the_certified_leaderboard_generation(
         )
         assert result["preserved"] == 1
         assert account.ue_metadata_refreshed_at == generation
-        assert reconcile_participating_leaderboard_basis(db, account) == "refreshed"
+        assert reconcile_participating_leaderboard_basis(db, account) == "unchanged"
         db.commit()
         assert profile.is_participating is True
         assert profile.score_ects_basis == {"SIT130": 6.0}

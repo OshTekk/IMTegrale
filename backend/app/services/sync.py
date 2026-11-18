@@ -362,6 +362,7 @@ def apply_competency_ues(
     *,
     actor: str = "system",
     invalid_credits: int = 0,
+    unverified_codes: set[str] | None = None,
 ) -> dict[str, int]:
     if entries is None:
         return {"total": 0, "updated": 0, "preserved": 0}
@@ -425,6 +426,8 @@ def apply_competency_ues(
             or (setting.earned_credits_ects is not None and earned_credits is None)
         ):
             preserved += 1
+            if unverified_codes is not None:
+                unverified_codes.add(code)
             continue
         if setting is None:
             setting = UeSetting(account_id=account.id, code=code, year=ue_year(code))
@@ -456,7 +459,7 @@ def apply_competency_ues(
 
     partial = bool(invalid_credits or preserved)
     for setting, changed in accepted_settings:
-        if changed or not partial:
+        if changed or not partial or setting.metadata_refreshed_at is None:
             setting.metadata_refreshed_at = now
             setting.updated_at = now
     if accepted and not partial:
@@ -713,6 +716,7 @@ def execute_sync_request(
             result = apply_pass_entries(db, account, gateway.entries, actor=request.actor)
             apply_pass_profile(account, gateway.profile)
             stats = gateway.competency_diagnostics or CompetencyDiagnostics()
+            unverified_codes = set(stats.unverified_codes)
             competency_result = {"total": 0, "updated": 0, "preserved": 0}
             competency_state = "cached"
             if gateway.competency_ues is None:
@@ -727,6 +731,7 @@ def execute_sync_request(
                             gateway.competency_ues,
                             actor=request.actor,
                             invalid_credits=stats.invalid_credits,
+                            unverified_codes=unverified_codes,
                         )
                 except ImtFetchError:
                     competency_state = "rejected"
@@ -737,11 +742,17 @@ def execute_sync_request(
                         competency_state = "fresh"
                     else:
                         competency_state = "empty"
-            leaderboard_basis_result = (
-                reconcile_participating_leaderboard_basis(db, account)
-                if competency_state == "fresh"
-                else "unchanged"
-            )
+            if unverified_codes:
+                # Keep the dashboard's last known values. A disputed row cannot
+                # certify ranking credits until COMPETENCES accepts it again.
+                for setting in db.scalars(select(UeSetting).where(
+                    UeSetting.account_id == account.id,
+                    UeSetting.code.in_(unverified_codes),
+                    UeSetting.metadata_source == "competences",
+                    UeSetting.metadata_refreshed_at.is_not(None),
+                )):
+                    setting.metadata_refreshed_at = None
+            leaderboard_basis_result = reconcile_participating_leaderboard_basis(db, account)
             if leaderboard_basis_result != "unchanged":
                 record_event(
                     db,

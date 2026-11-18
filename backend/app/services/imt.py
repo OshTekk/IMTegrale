@@ -8,7 +8,7 @@ import time
 import unicodedata
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -138,6 +138,7 @@ class CompetencyDiagnostics:
     excluded_status: int = 0
     missing_semester: int = 0
     invalid_credits: int = 0
+    unverified_codes: set[str] = field(default_factory=set)
 
 
 def _clean(value: str) -> str:
@@ -1153,20 +1154,26 @@ def parse_competency_api_payload(
             raise ImtFetchError("COMPETENCES a fourni un intitulé d'UE invalide")
         if not official_code or len(official_code) > 80:
             raise ImtFetchError("COMPETENCES a fourni une référence d'UE invalide")
-        semester, source_semester = _competency_semester(semester_value, title)
         code = _competency_code(official_code)
+        try:
+            semester, source_semester = _competency_semester(semester_value, title)
+        except ImtFetchError:
+            stats.unverified_codes.add(code)
+            raise
 
         grade_value = row.get("grade_calcule")
         grade = _clean(str(grade_value)).upper() if grade_value is not None else None
         if grade is not None and _fold(grade) in {"", "-", "n/a", "non renseigne", "en cours"}:
             grade = None
         if grade is not None and grade not in OFFICIAL_GRADES:
+            stats.unverified_codes.add(code)
             raise ImtFetchError("COMPETENCES a fourni un grade invalide")
 
         credits = _decimal(row.get("credit_presente"))
         if credits is None or not math.isfinite(credits) or not 0 < credits <= 60:
             stats.invalid_credits += 1
             rejected_codes.add(code)
+            stats.unverified_codes.add(code)
             continue
         earned_value = row.get("credit_calcule")
         earned_present = earned_value is not None and bool(str(earned_value).strip())
@@ -1178,6 +1185,7 @@ def parse_competency_api_payload(
         ):
             stats.invalid_credits += 1
             rejected_codes.add(code)
+            stats.unverified_codes.add(code)
             continue
 
         entry = CompetencyUe(
@@ -1192,6 +1200,7 @@ def parse_competency_api_payload(
         )
         previous = entries.get(code)
         if previous is not None and previous != entry:
+            stats.unverified_codes.add(code)
             raise ImtFetchError("COMPETENCES a fourni deux définitions contradictoires d'une UE")
         entries[code] = entry
 

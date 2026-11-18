@@ -397,6 +397,20 @@ function ParticipationPanel({
 
 function PendingView({ view, onManage }: { view: LeaderboardView; onManage: () => void }) {
   const countdown = useCountdown(view.profile.ranking_visible_at);
+  if (!view.publication.score_ready) {
+    return (
+      <section className="leaderboard-pending-panel">
+        <h2>En attente des résultats officiels</h2>
+        <p>
+          Ton consentement est conservé. Ton profil sera affiché dès que les ECTS officiels de tes UE PASS seront
+          vérifiés.
+        </p>
+        <button className="secondary-button" type="button" onClick={onManage}>
+          Gérer ma participation
+        </button>
+      </section>
+    );
+  }
   return (
     <>
       <section className="leaderboard-wait-banner">
@@ -1085,7 +1099,10 @@ export function LeaderboardPage() {
   const stateDescription = useMemo(() => {
     if (!view) return "";
     if (view.state === "active") return "Deux classements distincts, calculés uniquement depuis les données PASS.";
-    if (view.state === "pending") return "Ton profil est publié ; ton accès au classement s'ouvrira après 48 heures.";
+    if (view.state === "pending")
+      return view.publication.score_ready
+        ? "Ton profil est publié ; ton accès au classement s'ouvrira après 48 heures."
+        : "Ta ligne est masquée le temps de vérifier les résultats officiels.";
     if (view.state === "suspended")
       return "L'affichage du profil est suspendu pendant une vérification administrative.";
     return "Une participation volontaire et nominative, avec 48 heures d'attente avant toute consultation.";

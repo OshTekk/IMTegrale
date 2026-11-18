@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,11 @@ def _view(
     taf: str | None = None,
     taf_scope: Literal["v1", "top3", "any"] = "any",
 ) -> dict:
+    if db.get_bind().dialect.name == "postgresql":
+        # Authentication and any participation changes have already committed
+        # their writes. Read visibility, notes and official grades at one MVCC snapshot.
+        db.rollback()
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
     try:
         return leaderboard_view(
             db,

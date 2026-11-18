@@ -100,6 +100,9 @@ def main() -> None:
     key_rotation.add_argument("--dry-run", action="store_true")
     key_rotation.add_argument("--limit", type=int)
     subparsers.add_parser("operations-check")
+    leaderboard_repair = subparsers.add_parser("leaderboard-repair")
+    leaderboard_repair.add_argument("--account", required=True)
+    leaderboard_repair.add_argument("--apply", action="store_true")
     operational_sequence = subparsers.add_parser("operational-sequence")
     operational_sequence.add_argument(
         "mode",
@@ -250,6 +253,14 @@ def main() -> None:
             alerts = operational_alert_codes(db, settings)
         print(json.dumps({"ok": not alerts, "alerts": alerts}, sort_keys=True))
         if alerts:
+            raise SystemExit(1)
+    elif args.command == "leaderboard-repair":
+        from app.services.leaderboard_repair import regularize_legacy_leaderboard_basis
+
+        with SessionLocal.begin() as db:
+            outcome = regularize_legacy_leaderboard_basis(db, args.account, apply=args.apply)
+        print(json.dumps({"outcome": outcome}))
+        if outcome == "ineligible":
             raise SystemExit(1)
     elif args.command == "operational-sequence":
         from app.operational_sequence_tool import execute_operational_sequence_operator
