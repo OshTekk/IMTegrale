@@ -25,8 +25,12 @@ def record_academic_import(
     sync_request_id: str | None,
     competences_status: str,
     imported_codes: set[str],
+    import_id: str | None = None,
+    hub_entities: dict[str, str] | None = None,
+    observed_pass_keys: set[str] | None = None,
 ) -> str:
     """Record effective academic changes under the caller's account write lock."""
+    db.flush()
     pass_entities = {
         note.source_key: canonical_digest([
             note.ue_code, note.raw_label, int(note.raw_score * 100),
@@ -54,13 +58,21 @@ def record_academic_import(
         for setting in official_settings
         if setting.code in imported_codes and setting.metadata_refreshed_at is not None
     }
+    hub_entities = hub_entities or {}
+    has_competences = competences_status in {"fresh", "partial", "empty"}
+    accepted = {**(accepted if has_competences else {}), **hub_entities}
+    competences_entities.update(hub_entities)
     batch = AcademicImport(
+        id=import_id,
         account_id=account_id,
         sync_request_id=sync_request_id,
         recorded_at=recorded_at,
-        pass_digest=canonical_digest(pass_entities),
+        pass_digest=canonical_digest(
+            pass_entities if observed_pass_keys is None
+            else {key: digest for key, digest in pass_entities.items() if key in observed_pass_keys}
+        ),
         competences_digest=(
-            canonical_digest(accepted) if competences_status in {"fresh", "partial", "empty"} else None
+            canonical_digest(accepted) if has_competences or hub_entities else None
         ),
         competences_status=competences_status,
     )
@@ -87,6 +99,10 @@ def record_academic_import(
         for key, digest in mapping.items()
     }
     for source, key in sorted(entities.keys() | heads.keys()):
+        # HUB supplemental counts reflect observations. Omission in an import
+        # does not assert that a previously observed block or outcome vanished.
+        if source == "competences" and key.startswith(("bloc:", "acquis:")) and key not in hub_entities:
+            continue
         head = heads.get((source, key))
         entity_digest = entities.get((source, key))
         if head is not None and head.entity_digest == entity_digest:

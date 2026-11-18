@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
+from typing import TextIO
 
 _correlation_id: ContextVar[str | None] = ContextVar("correlation_id", default=None)
 _SENSITIVE_PATTERNS = (
@@ -97,8 +98,8 @@ class JsonLogFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
 
 
-def configure_json_logging(level: int = logging.INFO) -> None:
-    handler = logging.StreamHandler(sys.stdout)
+def configure_json_logging(level: int = logging.INFO, *, stream: TextIO | None = None) -> None:
+    handler = logging.StreamHandler(sys.stdout if stream is None else stream)
     handler.setFormatter(JsonLogFormatter())
     root = logging.getLogger()
     root.handlers.clear()

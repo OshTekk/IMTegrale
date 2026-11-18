@@ -309,10 +309,10 @@ def calculate_raw_pass_score(
     credits = 0.0
     missing_ects = 0
 
-    for code, ue_notes in grouped.items():
+    for code, ue_notes in sorted(grouped.items()):
         resits = [note for note in ue_notes if note.raw_is_resit]
         if resits:
-            latest = max(resits, key=lambda item: (item.updated_at, item.detected_at, item.id))
+            latest = max(resits, key=lambda item: (item.updated_at, item.detected_at, item.source_key))
             average = round(float(latest.raw_score), 2)
             used_resit = True
         else:
@@ -471,7 +471,7 @@ def _reset_participation_for_reconsent(
 
 
 def reconcile_participating_leaderboard_basis(
-    db: Session, account: Account, *, import_id: str | None = None,
+    db: Session, account: Account, *, import_id: str | None = None, complete_pass: bool = True,
 ) -> str:
     db.flush()
     profile = db.get(LeaderboardProfile, account.id, populate_existing=True, with_for_update=True)
@@ -497,6 +497,8 @@ def reconcile_participating_leaderboard_basis(
             return "unchanged"
         profile.score_basis_updated_at = None
         return "pending"
+    if not complete_pass:
+        return "unchanged"
     _store_published_score(account, profile, score, import_id=import_id)
     profile.refresh_recommended_at = None
     if profile.score_ects_basis == basis and _basis_is_current(account, profile):

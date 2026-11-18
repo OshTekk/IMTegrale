@@ -1,25 +1,26 @@
-# STATE — Phase 1.2, provenance et publication du classement
+# STATE — Phase 1.2, rejeu académique déterministe
 
 ## État actuel et commits certifiés
 
-- Branche `codex/phase1-leaderboard-integration`. Départ certifié `23fc80c7b8eb2a342eeb8d7db823f5cb850112d5`. Qualification et invariants de la Phase 1 dans `23fc80c:STATE.md`.
-- Jalon Phase 1.2 dans le commit qui porte cet état. Migration additive 0031 pour les imports, les révisions chaînées et les scores matérialisés. Le premier import à la connexion et les synchronisations réussies alimentent le journal.
-- Livraison de `d4c6ac0` sur PostgreSQL 0029 en attente d’une décision dédiée. Aucun accès à CT105, recherche de reçus, CI distante ou déploiement pour ce jalon.
+- Branche `codex/phase1-leaderboard-integration`, depuis l’intégration auditée `23fc80c`. Provenance, journal immuable et publication atomique livrés localement à `2ed4284`. Preuves et droits PostgreSQL dans `2ed4284:STATE.md`.
+- Le commit qui porte cet état ajoute `botnote academic-replay` sur le schéma 0031. PASS utilise son parseur HTML et les UE HUB leur parseur JSON existant. Les blocs et acquis de l’enveloppe synthétique alimentent le même journal.
+- La livraison de `d4c6ac0` sur PostgreSQL 0029 demeure en attente d’une décision dédiée. Aucun accès à CT105, recherche de reçus, CI distante ou déploiement.
 
 ## Qualification locale
 
-- Preuves sous `tmp/phase12-academic-publication/` dans le workspace principal. `red.log` reproduit l’absence du journal et la disparition du score lors d’un import insuffisant sur 0030.
-- PostgreSQL 15 sur socket Unix privé et données synthétiques. Les échecs de fixture et le rouge de l’effacement concurrent sont conservés. Aller-retour 0030 → 0031 → 0030 → 0031 vérifié, compte et schéma TAF conservés. Revenir à 0030 supprime les preuves du journal et les scores matérialisés.
-- 108 tests PostgreSQL et 1 286 tests backend réussis. Ruff et audit indépendant PASS (`reviewer-final.log`). Droits des rôles et cascade d’effacement vérifiés (`roles-final.log`). Arrêt et nettoyage du cluster confirmés (`cleanup.log`).
-- Les contrats couvrent consentement et cohorte, fraîcheur retenue, grades et ECTS contestés, instantané de lecture concurrente, claim révoqué, rejeu sans révision supplémentaire, droits PostgreSQL, effacement concurrent et rollback commun import/journal/score/outbox.
+- Preuves sous `tmp/phase12-academic-replay/` dans le workspace principal. `red.log` reproduit l’absence du rejeu sur `2ed4284`. Les journaux des cycles précédents conservent les problèmes de sortie JSON et de fuseau de la fixture.
+- Les rapports `diff-a-blanc.json` et `diff-a-blanc-conteste.json` couvrent une importation complète et un crédit contesté dans un lot partiel. Deux diffs à blanc du même lot sont identiques et le second rejeu appliqué n’ajoute ni import, ni révision, ni notification.
+- Qualification sur PostgreSQL 15, socket Unix privé, TCP désactivé, données synthétiques. Les tests couvrent rejeux concurrents, référence de bloc, omissions partielles, rétablissement après contestation, rollback et refus des connexions distantes.
+
+- 119 tests PostgreSQL et 1 286 tests backend réussis. Ruff et revue indépendante PASS (`reviewer-final.log`). L’injection après écriture confirme le rollback des notes, révisions, score, outbox et séquence. Arrêt et suppression du cluster confirmés (`cleanup.log`).
 
 ## Pièges et invariants
 
-- La publication conserve le dernier score complet et sa date si la couverture ECTS du dernier import est insuffisante. Un crédit officiel contesté bloque la publication jusqu’à une nouvelle couverture vérifiée. Le consentement, la suspension et le segment déterminent sa visibilité. Le délai de 48 heures limite la consultation du nouvel inscrit.
-- Ordre de verrouillage job → compte → requête → profil. Import, changements, score matérialisé et notification sont écrits avant le même commit. La lecture du classement reste en REPEATABLE READ.
-- Après 0031, le script de provisionnement transfère la propriété du journal au rôle de maintenance NOLOGIN. Les identités applicatives y ont SELECT et INSERT. La suppression administrative auditée d’un compte conserve sa cascade sur les imports et le journal.
-- Budgets historiques intacts. PCT, W17, CI et Linux composants à 3/3. Registre de livraison à 9/9. Aucune réservation historique réinitialisée.
+- Le rejeu exige l’environnement test, une base `_test` et un compte actif `@example.test`. Le diff à blanc annule la transaction et n’avance pas les séquences. La version du parseur et l’horodatage UTC font partie du SHA-256 du lot.
+- Une capture PASS déclarée partielle conserve les notes absentes et la date du dernier score complet. Une contestation des ECTS maintient le score privé jusqu’à vérification. Les blocs et acquis absents d’un lot restent dans le journal.
+- La clé d’import lie le compte et le lot versionné. Les rejeux concurrents se sérialisent par verrouillage compte → profil. Les workers de synchronisation conservent la garde du claim avant ces verrous.
+- Budgets historiques intacts. PCT, W17, CI et Linux composants à 3/3. Registre de livraison à 9/9.
 
 ## Prochain jalon
 
-- Continuer la Phase 1.2 avec le rejeu déterministe, les flux PASS/HUB autorisés et la validation des blocs et acquis. Conserver la promotion sur 0029 dans son circuit de décision dédié.
+- Poursuivre l’ADR avec la vérification d’un flux PASS structuré autorisé et la capture des réponses académiques admissibles en vue du rejeu hors réseau. Garder la promotion sur 0029 dans son circuit de décision dédié.

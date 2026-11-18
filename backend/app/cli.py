@@ -5,6 +5,8 @@ import json
 import os
 import pwd
 import ssl
+import sys
+from pathlib import Path
 
 import uvicorn
 
@@ -103,6 +105,16 @@ def main() -> None:
     leaderboard_repair = subparsers.add_parser("leaderboard-repair")
     leaderboard_repair.add_argument("--account", required=True)
     leaderboard_repair.add_argument("--apply", action="store_true")
+    academic_replay = subparsers.add_parser(
+        "academic-replay", help="Comparer des captures académiques synthétiques",
+    )
+    academic_replay.add_argument("--account", required=True)
+    academic_replay.add_argument("--pass-html", type=Path, required=True)
+    academic_replay.add_argument("--hub-json", type=Path)
+    academic_replay.add_argument("--captured-at", required=True)
+    academic_replay.add_argument("--parser-version", required=True)
+    academic_replay.add_argument("--partial-pass", action="store_true")
+    academic_replay.add_argument("--apply", action="store_true")
     operational_sequence = subparsers.add_parser("operational-sequence")
     operational_sequence.add_argument(
         "mode",
@@ -157,11 +169,32 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    configure_json_logging()
+    configure_json_logging(stream=sys.stderr if args.command == "academic-replay" else None)
     settings = get_settings()
     settings.validate_for_runtime(_runtime_role(args.command, getattr(args, "kind", None)))
 
-    if args.command == "serve":
+    if args.command == "academic-replay":
+        from app.services.academic_replay import read_replay_batch, replay_academic_batch
+        from app.services.imt import ImtFetchError
+
+        try:
+            batch = read_replay_batch(
+                args.pass_html, args.hub_json, captured_at=args.captured_at,
+                complete_pass=not args.partial_pass, parser_version=args.parser_version,
+            )
+            with SessionLocal() as db:
+                report = replay_academic_batch(
+                    db, account_id=args.account, batch=batch, environment=settings.environment,
+                )
+                if args.apply:
+                    db.commit()
+                else:
+                    db.rollback()
+        except (ValueError, OSError, ImtFetchError) as exc:
+            parser.error(str(exc))
+        report["mode"] = "apply" if args.apply else "dry-run"
+        print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    elif args.command == "serve":
         uvicorn.run(
             "app.main:app",
             host=args.host,
