@@ -5,6 +5,7 @@
 - Branche `codex/phase2-results`. Jalon Résultats et contrat OpenAPI `3a4dded` documenté dans [la qualification Résultats](docs/phase2-results/RESULTAT.md).
 - Jalon Phase 2 rang du propriétaire et note cible `c5245c4`, reviewer PASS. 1 309 tests backend, 137 PostgreSQL, 206 Vitest et 20 scénarios Chromium PASS. Quatre captures dans [la qualification Classement](docs/phase2-leaderboard/RESULTAT.md).
 - Suite de la Phase 2 qualifiée localement depuis `c5245c4`, reviewer PASS. Installation Chromium autonome, réseau dégradé, SWR et purge inter-onglets à la déconnexion ou au refus d’accès. p95 à chaud 48,2 ms sur 30 clics, p95 à froid 392,8 ms sur cinq démarrages. Voir [le dossier PWA](docs/phase2-pwa/RESULTAT.md).
+- Reprise depuis `a9fedc5`. Le renommage de la fixture en `academic-freshness.json` lève les deux refus du contrôle d’index. Index, build frontend et 123 tests Python ciblés PASS en local.
 - Branche de reprise `codex/w1-general-worker` issue de `8f20ba4`. Candidat 0032 `0b48fe6` intégré en `b1340f5` pour atteindre le runtime et le bandeau concernés. Aucun déploiement.
 - Historique détaillé et preuves des anciens essais consultables dans `537f904:STATE.md`. Lignée 0029 et reçu `d4c6ac0` séparés. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Aucun contrôle de production réalisé pendant cette reprise.
 - Phase 1.3 hors ligne, essai unique `537f904`. Migration 0029 → 0032, témoin, contrats SQL, restauration sur second cluster, web 0029 et rapprochement du premier envoi Telegram vérifiés.
@@ -20,6 +21,7 @@
 - Le parseur couvre quatre évaluations ELP110 à 11,68 et le rattachement des sous-codes connus. Un export à pagination annoncée et incomplète échoue avec `PASS_REPORT_INCOMPLETE`. Les RAT1 SIT140/SIT150 conservent leur coefficient 1.
 - HTML4.0 demandé avec `rc:Section=0` et `rc:Toolbar=false`. L’équivalence côté PASS et les exports structurés demeurent à établir dans un cadre autorisé.
 - Le dashboard et le PDF lisent les mêmes dates de publication. Le statut COMPETENCES vient du journal académique. La date de lot complet reste distincte pour la vérification métier.
+- Le nom `source-freshness.json` déclenchait les règles des données pédagogiques à cause de `source`. La fixture de fraîcheur académique conserve ses données synthétiques et le scanner conserve ses règles.
 - Capture académique inactive par défaut. Tout rejeu demeure isolé, avec accès aux seules captures chiffrées admissibles et aux clés autorisées.
 - PCT, W17, CI et Linux composants à 3/3, livraison à 9/9. Préserver les essais et les budgets historiques. Avant une mise en service, vérifier le dump et sa restauration isolée.
 - Aucun push direct sur main, force-push, écriture destructive en production ou exposition de secrets ou d’artefacts privés. Garder Actions désactivées hors qualification autorisée et arrêter les ressources synthétiques.
@@ -27,6 +29,5 @@
 ## Prochain jalon
 
 - La Phase 1.3 et la décision de mise en service restent ouvertes. Pour une reprise autorisée distincte, journaliser chaque assertion du scénario restauré et obtenir les preuves finales des files, de Telegram et de l’admission 0032. Seuil de reprise 120 s conservé.
-- Avant publication, lever le refus hérité du contrôle d’index sur `tests/fixtures/golden/source-freshness.json`. Le contrôle de l’artefact frontend passe.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.

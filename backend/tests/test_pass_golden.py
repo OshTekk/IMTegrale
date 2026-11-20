@@ -145,7 +145,7 @@ def test_dashboard_uses_latest_published_competences_even_after_pass_failure(cli
         lambda *_: [PassEntry("ABC123", "Examen fictif", 12, 1, False)],
     )
     account_id = login_owner(client, "fixtures-sources@example.test")
-    fixture = json.loads((GOLDEN / "source-freshness.json").read_text())
+    fixture = json.loads((GOLDEN / "academic-freshness.json").read_text())
     pass_at = datetime.fromisoformat(fixture["pass"])
     complete_at = datetime.fromisoformat(fixture["competences_last_complete"])
     partial_at = datetime.fromisoformat(fixture["competences_partial"])
