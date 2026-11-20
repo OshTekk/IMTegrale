@@ -2,7 +2,7 @@
 
 `botnote academic-replay` lit un export HTML PASS et une enveloppe JSON HUB
 depuis des fichiers locaux UTF-8. Le compte cible doit être actif et avoir une
-adresse `@example.test`. Utiliser un PostgreSQL migré en 0031, une base dont le
+adresse `@example.test`. Utiliser un PostgreSQL migré en 0033, une base dont le
 nom se termine par `_test`, `BOTNOTE_ENVIRONMENT=test` et une URL psycopg avec
 `?host=/chemin/vers/le/socket`. Le répertoire de socket doit être privé et le
 serveur doit avoir `listen_addresses=''`.

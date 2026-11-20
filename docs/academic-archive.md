@@ -37,7 +37,7 @@ le destinataire public pour les captures suivantes et conserver l’ancienne
 identité hors ligne jusqu’à expiration de la dernière capture correspondante.
 Le fichier d’identité peut regrouper les clés natives de ces générations.
 
-Sur PostgreSQL 0031 isolé, appliquer le [contrat de rejeu synthétique](academic-replay.md)
+Sur PostgreSQL 0033 isolé, appliquer le [contrat de rejeu synthétique](academic-replay.md)
 avec le fichier d’identité age privé de l’opérateur (mode `0600` ou `0400`).
 
 ```sh

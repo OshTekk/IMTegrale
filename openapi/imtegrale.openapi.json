@@ -3545,6 +3545,9 @@
             "title": "Metric",
             "type": "string"
           },
+          "owner_rank": {
+            "$ref": "#/components/schemas/LeaderboardOwnerRankResponse"
+          },
           "participant_count": {
             "title": "Participant Count",
             "type": "integer"
@@ -3559,6 +3562,20 @@
               }
             ],
             "title": "Segment"
+          },
+          "simulation_ues": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LeaderboardSimulationUeResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Ues"
           },
           "taf_disclaimer": {
             "title": "Taf Disclaimer",
@@ -3612,6 +3629,8 @@
           "calculated_at",
           "participant_count",
           "entries",
+          "owner_rank",
+          "simulation_ues",
           "taf_filter",
           "taf_scope",
           "taf_disclaimer",
@@ -3745,6 +3764,39 @@
           "acknowledge_wait"
         ],
         "title": "LeaderboardJoinRequest",
+        "type": "object"
+      },
+      "LeaderboardOwnerRankResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "status": {
+            "enum": [
+              "ranked",
+              "taf_filtered",
+              "campus_filtered",
+              "stale",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "rank"
+        ],
+        "title": "LeaderboardOwnerRankResponse",
         "type": "object"
       },
       "LeaderboardProfileResponse": {
@@ -4248,6 +4300,30 @@
           "missing_ects_count"
         ],
         "title": "LeaderboardScoreResponse",
+        "type": "object"
+      },
+      "LeaderboardSimulationUeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "title": "Average",
+            "type": "number"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "credits": {
+            "title": "Credits",
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "average",
+          "credits"
+        ],
+        "title": "LeaderboardSimulationUeResponse",
         "type": "object"
       },
       "LearningAccessResponse": {

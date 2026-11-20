@@ -1033,6 +1033,7 @@ class LeaderboardProfile(Base):
         index=True,
     )
     published_score: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    published_simulation_basis_digest: Mapped[str | None] = mapped_column(String(64), deferred=True)
     published_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_segment: Mapped[str | None] = mapped_column(String(48))
     published_score_blocked: Mapped[bool | None] = mapped_column(Boolean)

@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 import type {
   DashboardGetDashboardResponse as Dashboard,
+  LeaderboardResponse,
   PassAccessResponse,
   ServiceSessionResponse,
 } from "../src/generated/api/types.gen";
@@ -49,6 +50,7 @@ export interface FakeAppState {
   tafWishSaves: Array<Record<string, unknown>>;
   tafWishes: Array<{ code: string; rank: number }>;
   leaderboardRequests: string[];
+  leaderboardProjectionFixture?: boolean;
   passAccessPurges: number;
   tokenCreates: Array<Record<string, unknown>>;
   trainingCalendar: Record<string, unknown>;
@@ -326,15 +328,53 @@ function syntheticTafTrends(state: FakeAppState) {
   });
 }
 
-function syntheticLeaderboard(state: FakeAppState, requestUrl: URL) {
-  const taf = requestUrl.searchParams.get("taf");
-  const scope = requestUrl.searchParams.get("taf_scope") ?? "any";
+function syntheticLeaderboard(state: FakeAppState, requestUrl: URL): LeaderboardResponse {
+  const metric = requestUrl.searchParams.get("metric") === "average" ? "average" : "gpa";
+  const requestedCampus = requestUrl.searchParams.get("campus");
+  const campus = requestedCampus === "brest" || requestedCampus === "rennes" ? requestedCampus : "all";
+  const taf = syntheticTafCatalog.find((item) => item.code === requestUrl.searchParams.get("taf"))?.code ?? null;
+  const requestedScope = requestUrl.searchParams.get("taf_scope");
+  const scope = requestedScope === "v1" || requestedScope === "top3" ? requestedScope : "any";
   const wishes = syntheticTafWishes(state);
   const selected = taf ? wishes.find((wish) => wish.code === taf) : undefined;
   const matches =
     !taf ||
     (selected &&
       (scope === "any" || (scope === "v1" && selected.rank === 1) || (scope === "top3" && selected.rank <= 3)));
+  const projection = state.leaderboardProjectionFixture && metric === "average";
+  const ownerRank = projection ? 3 : 1;
+  const timestamp = "2026-01-01T08:30:00Z";
+  const peerEntries: NonNullable<LeaderboardResponse["board"]>["entries"] =
+    projection && !taf && campus !== "brest"
+      ? [
+          { rank: 1, official_name: "Camille Exemple", score: 17 },
+          { rank: 2, official_name: "Lou Exemple", score: 16 },
+          { rank: 2, official_name: "Noa Exemple", score: 16 },
+        ].map((entry) => ({ ...entry, verified_at: timestamp, freshness: "current", is_self: false, taf_wishes: [] }))
+      : [];
+  const entries: typeof peerEntries = [...peerEntries];
+  if (matches && campus !== "brest") {
+    entries.push({
+      rank: ownerRank,
+      official_name: "Étudiante Fictive",
+      score: metric === "gpa" ? 3.8 : projection ? 14 : 15.2,
+      verified_at: timestamp,
+      freshness: "current",
+      is_self: true,
+      taf_wishes: wishes,
+    });
+  }
+  if (peerEntries.length) {
+    entries.push({
+      rank: 4,
+      official_name: "Sacha Exemple",
+      score: 13,
+      verified_at: timestamp,
+      freshness: "current",
+      is_self: false,
+      taf_wishes: [],
+    });
+  }
   return {
     state: "active",
     profile: {
@@ -368,7 +408,14 @@ function syntheticLeaderboard(state: FakeAppState, requestUrl: URL) {
     eligibility: {
       eligible: true,
       missing: [],
-      score: { average: 15.2, gpa: 3.8, credits: 4, ue_count: 1, note_count: 2, missing_ects_count: 0 },
+      score: {
+        average: projection ? 14 : 15.2,
+        gpa: 3.8,
+        credits: projection ? 6 : 4,
+        ue_count: projection ? 2 : 1,
+        note_count: 2,
+        missing_ects_count: 0,
+      },
     },
     can_withdraw: true,
     can_delete_data: true,
@@ -389,25 +436,23 @@ function syntheticLeaderboard(state: FakeAppState, requestUrl: URL) {
       public_fields: ["identité officielle", "rang", "score", "vœux TAF déclarés"],
     },
     board: {
-      metric: "gpa",
-      campus_filter: "all",
+      metric,
+      campus_filter: campus,
       cohort_filter: "official",
       segment: "fip:2028",
       calculated_at: "2026-01-01T08:30:00Z",
-      participant_count: matches ? 1 : 0,
-      entries: matches
+      participant_count: entries.length,
+      entries,
+      owner_rank:
+        campus === "brest"
+          ? { status: "campus_filtered", rank: null }
+          : { status: matches ? "ranked" : "taf_filtered", rank: ownerRank },
+      simulation_ues: projection
         ? [
-            {
-              rank: 1,
-              official_name: "Étudiante Fictive",
-              score: 3.8,
-              verified_at: "2026-01-01T08:30:00Z",
-              freshness: "current",
-              is_self: true,
-              taf_wishes: wishes,
-            },
+            { code: "SIT130", average: 12, credits: 2 },
+            { code: "SIT140", average: 15, credits: 4 },
           ]
-        : [],
+        : null,
       taf_filter: taf,
       taf_scope: scope,
       taf_disclaimer:

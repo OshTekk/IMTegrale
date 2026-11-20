@@ -635,6 +635,17 @@ class LeaderboardEntryResponse(ApiModel):
     taf_wishes: list[TafWishResponse]
 
 
+class LeaderboardOwnerRankResponse(ApiModel):
+    status: Literal["ranked", "taf_filtered", "campus_filtered", "stale", "unavailable"]
+    rank: int | None
+
+
+class LeaderboardSimulationUeResponse(ApiModel):
+    code: str
+    average: float
+    credits: float
+
+
 class LeaderboardBoardResponse(ApiModel):
     metric: Literal["gpa", "average"]
     campus_filter: Literal["all", "rennes", "brest", "nantes", "other"]
@@ -643,6 +654,8 @@ class LeaderboardBoardResponse(ApiModel):
     calculated_at: datetime
     participant_count: int
     entries: list[LeaderboardEntryResponse]
+    owner_rank: LeaderboardOwnerRankResponse
+    simulation_ues: list[LeaderboardSimulationUeResponse] | None
     taf_filter: TafCode | None
     taf_scope: TafScope
     taf_disclaimer: str

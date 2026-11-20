@@ -1923,6 +1923,7 @@ export type LeaderboardBoardResponse = {
      * Metric
      */
     metric: 'gpa' | 'average';
+    owner_rank: LeaderboardOwnerRankResponse;
     /**
      * Participant Count
      */
@@ -1931,6 +1932,10 @@ export type LeaderboardBoardResponse = {
      * Segment
      */
     segment: string | null;
+    /**
+     * Simulation Ues
+     */
+    simulation_ues: Array<LeaderboardSimulationUeResponse> | null;
     /**
      * Taf Disclaimer
      */
@@ -2014,6 +2019,20 @@ export type LeaderboardJoinRequest = {
      * Consent Version
      */
     consent_version: string;
+};
+
+/**
+ * LeaderboardOwnerRankResponse
+ */
+export type LeaderboardOwnerRankResponse = {
+    /**
+     * Rank
+     */
+    rank: number | null;
+    /**
+     * Status
+     */
+    status: 'ranked' | 'taf_filtered' | 'campus_filtered' | 'stale' | 'unavailable';
 };
 
 /**
@@ -2249,6 +2268,24 @@ export type LeaderboardScoreResponse = {
      * Ue Count
      */
     ue_count: number;
+};
+
+/**
+ * LeaderboardSimulationUeResponse
+ */
+export type LeaderboardSimulationUeResponse = {
+    /**
+     * Average
+     */
+    average: number;
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Credits
+     */
+    credits: number;
 };
 
 /**

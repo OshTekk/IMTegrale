@@ -12,9 +12,9 @@ const budgets = {
   learningRoute: { gzip: 115 * 1024, brotli: 98 * 1024 },
   sourceViewerGzip: 16 * 1024,
   // The ordered TAF wishes release adds a measured 3,486 gzip bytes over the
-  // previous 531,372-byte application aggregate. Keep the change bounded to
-  // one 4 KiB page and retain the original Brotli ceiling.
-  nonPdfApplication: { gzip: 524 * 1024, brotli: 455 * 1024 },
+  // previous 531,372-byte application aggregate. Reserve 2 KiB beyond that
+  // release's ceiling for the owner rank and grade projection.
+  nonPdfApplication: { gzip: 526 * 1024, brotli: 455 * 1024 },
   pdfRuntimeGzip: 135 * 1024,
   pdfWorker: { raw: 1_300 * 1024, gzip: 390 * 1024 },
 };

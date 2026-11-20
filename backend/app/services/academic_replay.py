@@ -33,6 +33,7 @@ from app.services.leaderboard import (
     preserve_legacy_publication,
     reconcile_participating_leaderboard_basis,
 )
+from app.services.operations import EXPECTED_DATABASE_REVISION
 from app.services.sync import apply_competency_import, apply_pass_entries, pass_source_key
 
 PARSER_VERSION = ACADEMIC_PARSER_VERSION
@@ -241,8 +242,8 @@ def validate_replay_database(db: Session, environment: str) -> None:
         "AND current_setting('listen_addresses') = ''"
     ).bindparams(name=url.database)):
         raise ValueError("L’instance PostgreSQL du rejeu doit être joignable uniquement sur socket Unix")
-    if db.scalar(text("SELECT version_num FROM alembic_version")) not in {"0031", "0032"}:
-        raise ValueError("Le rejeu exige le journal du schéma 0031")
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != EXPECTED_DATABASE_REVISION:
+        raise ValueError(f"Le rejeu exige le schéma {EXPECTED_DATABASE_REVISION}")
 
 
 def _score_view(profile: LeaderboardProfile | None) -> dict | None:

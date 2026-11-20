@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 from app.database import SessionLocal, utcnow
@@ -312,6 +313,94 @@ def test_opt_in_wait_visibility_withdrawal_and_dense_ties(
     final_board = client.get("/api/v1/leaderboard?cohort=1a").json()["board"]
     assert [entry["official_name"] for entry in final_board["entries"]] == [
         "Alpha STUDENT"
+    ]
+
+
+def test_owner_rank_explanation_and_private_simulation_basis(client: TestClient, monkeypatch) -> None:
+    monkeypatch.setattr(ImtPassClient, "fetch_entries", leaderboard_notes)
+    account_id = prepare_owner(client, "owner-rank@imt-atlantique.fr")
+    assert join(client)["board"] is None
+    make_visible(account_id)
+
+    def board(filters: str = "") -> dict:
+        response = client.get(f"/api/v1/leaderboard?metric=average{filters}")
+        assert response.status_code == 200
+        return response.json()["board"]
+
+    current = board()
+    assert current["owner_rank"] == {"status": "ranked", "rank": 1}
+    assert current["simulation_ues"] == [{"code": "SIT130", "average": 15.33, "credits": 4.0}]
+    assert board("&taf=Cyber")["owner_rank"] == {"status": "taf_filtered", "rank": 1}
+    assert board("&campus=brest")["owner_rank"] == {"status": "campus_filtered", "rank": None}
+    assert client.get("/api/v1/leaderboard").json()["board"]["simulation_ues"] is None
+
+    with SessionLocal() as db:
+        # A failed publication can leave valid new inputs beside the last published score.
+        account = db.get(Account, account_id)
+        account.last_successful_sync_at = utcnow() + timedelta(seconds=1)
+        db.commit()
+
+    assert board()["owner_rank"] == {"status": "ranked", "rank": 1}
+    assert board()["simulation_ues"] is None
+
+    with SessionLocal() as db:
+        profile = db.get(LeaderboardProfile, account_id)
+        profile.published_verified_at = utcnow() - timedelta(days=31)
+        db.commit()
+
+    assert board()["owner_rank"] == {"status": "stale", "rank": None}
+    assert board("&taf=Cyber")["entries"] == []
+
+
+def test_owner_simulation_requires_the_published_ue_inputs(client: TestClient, monkeypatch) -> None:
+    def two_ues(portal: ImtPassClient, username: str, password: str) -> list[PassEntry]:
+        leaderboard_notes(portal, username, password)
+        portal.last_competency_ues.append(CompetencyUe("SIT140", "Systèmes", 4))
+        return [PassEntry("SIT130", "Examen", 12, 1, False), PassEntry("SIT140", "Examen", 16, 1, False)]
+
+    monkeypatch.setattr(ImtPassClient, "fetch_entries", two_ues)
+    account_id = prepare_owner(client, "same-aggregate@imt-atlantique.fr")
+    join(client)
+    make_visible(account_id)
+
+    def board() -> dict:
+        return client.get("/api/v1/leaderboard?metric=average").json()["board"]
+
+    before = board()
+    assert before["simulation_ues"] == [
+        {"code": "SIT130", "average": 12, "credits": 4},
+        {"code": "SIT140", "average": 16, "credits": 4},
+    ]
+    with SessionLocal.begin() as db:
+        for note in db.scalars(select(Note).where(Note.account_id == account_id)):
+            note.raw_score = Decimal(16 if note.ue_code == "SIT130" else 12)
+    after = board()
+    assert after["entries"] == before["entries"]
+    assert after["simulation_ues"] is None
+
+    with SessionLocal.begin() as db:
+        account = db.get(Account, account_id)
+        reconcile_participating_leaderboard_basis(db, account)
+        profile = db.get(LeaderboardProfile, account_id)
+        certified = profile.published_simulation_basis_digest
+        assert certified is not None
+        profile.published_simulation_basis_digest = None
+    assert board()["owner_rank"] == {"status": "ranked", "rank": 1}
+    assert board()["simulation_ues"] is None
+    with SessionLocal.begin() as db:
+        profile = db.get(LeaderboardProfile, account_id)
+        materialized = profile.published_score
+        profile.published_score = None
+    legacy = board()
+    assert legacy["owner_rank"] == {"status": "ranked", "rank": 1}
+    assert legacy["simulation_ues"] is None
+    with SessionLocal.begin() as db:
+        profile = db.get(LeaderboardProfile, account_id)
+        profile.published_score = materialized
+        profile.published_simulation_basis_digest = certified
+    assert board()["simulation_ues"] == [
+        {"code": "SIT130", "average": 16, "credits": 4},
+        {"code": "SIT140", "average": 12, "credits": 4},
     ]
 
 

@@ -15,6 +15,7 @@ from app.calculations import grade_for_average, grade_from_code
 from app.database import utcnow
 from app.limits import MAX_LEADERBOARD_PARTICIPANTS_PER_SEGMENT
 from app.models import Account, LeaderboardProfile, Note, UeSetting
+from app.services.academic_import import canonical_digest
 from app.services.taf import (
     matches_scope,
     trend_view,
@@ -90,10 +91,16 @@ def _publication_ready(account: Account, profile: LeaderboardProfile | None) -> 
 
 
 def _store_published_score(
-    account: Account, profile: LeaderboardProfile, score: LeaderboardScore, *, import_id: str | None = None,
+    account: Account,
+    profile: LeaderboardProfile,
+    score: LeaderboardScore,
+    ues: list[dict],
+    *,
+    import_id: str | None = None,
 ) -> None:
     profile.published_import_id = import_id
     profile.published_score = asdict(score)
+    profile.published_simulation_basis_digest = canonical_digest(ues)
     profile.published_verified_at = account.last_successful_sync_at
     profile.published_segment = academic_segment(account)
     profile.published_score_blocked = False
@@ -102,6 +109,7 @@ def _store_published_score(
 def _clear_published_score(profile: LeaderboardProfile) -> None:
     profile.published_import_id = None
     profile.published_score = None
+    profile.published_simulation_basis_digest = None
     profile.published_verified_at = None
     profile.published_segment = None
     profile.published_score_blocked = None
@@ -285,6 +293,16 @@ def calculate_raw_pass_score(
     *,
     ects_basis: dict[str, float] | None = None,
 ) -> LeaderboardScore:
+    score, _ues = _calculate_raw_pass_score(notes, settings, ects_basis=ects_basis)
+    return score
+
+
+def _calculate_raw_pass_score(
+    notes: list[Note],
+    settings: list[UeSetting],
+    *,
+    ects_basis: dict[str, float] | None,
+) -> tuple[LeaderboardScore, list[dict]]:
     grouped: dict[str, list[Note]] = defaultdict(list)
     for note in notes:
         if note.source == "pass" and not note.archived:
@@ -308,6 +326,7 @@ def calculate_raw_pass_score(
     weighted_gpa_total = 0.0
     credits = 0.0
     missing_ects = 0
+    ues = []
 
     for code, ue_notes in sorted(grouped.items()):
         resits = [note for note in ue_notes if note.raw_is_resit]
@@ -332,6 +351,7 @@ def calculate_raw_pass_score(
         weighted_average_total += average * float(ects)
         weighted_gpa_total += grade.gpa * float(ects)
         credits += float(ects)
+        ues.append({"code": code, "average": average, "credits": float(ects)})
 
     average = round(weighted_average_total / credits, 2) if credits else None
     gpa = round(weighted_gpa_total / credits, 2) if credits else None
@@ -342,7 +362,7 @@ def calculate_raw_pass_score(
         ue_count=len(grouped),
         note_count=sum(len(items) for items in grouped.values()),
         missing_ects_count=missing_ects,
-    )
+    ), ues
 
 
 def _official_ects_basis(
@@ -390,7 +410,7 @@ def _official_ects_basis(
 def _official_leaderboard_score(
     db: Session,
     account: Account,
-) -> tuple[LeaderboardScore, dict[str, float], list[str]]:
+) -> tuple[LeaderboardScore, dict[str, float], list[str], list[dict]]:
     notes = list(
         db.scalars(
             select(Note).where(
@@ -404,14 +424,15 @@ def _official_leaderboard_score(
         db.scalars(select(UeSetting).where(UeSetting.account_id == account.id))
     )
     basis, missing = _official_ects_basis(db, account, {note.ue_code for note in notes})
-    return calculate_raw_pass_score(notes, settings, ects_basis=basis), basis, missing
+    score, ues = _calculate_raw_pass_score(notes, settings, ects_basis=basis)
+    return score, basis, missing, ues
 
 
 def account_leaderboard_score(db: Session, account_id: str) -> LeaderboardScore:
     account = db.get(Account, account_id)
     if account is None:
         raise ValueError("Compte introuvable")
-    score, _basis, _missing = _official_leaderboard_score(db, account)
+    score, _basis, _missing, _ues = _official_leaderboard_score(db, account)
     return score
 
 
@@ -424,9 +445,9 @@ def preserve_legacy_publication(db: Session, account: Account) -> None:
         or profile.suspended_at is not None or not _basis_is_current(account, profile)
     ):
         return
-    score, basis, missing = _official_leaderboard_score(db, account)
+    score, basis, missing, ues = _official_leaderboard_score(db, account)
     if not missing and score.eligible and basis == profile.score_ects_basis:
-        _store_published_score(account, profile, score)
+        _store_published_score(account, profile, score, ues)
 
 
 def refresh_leaderboard_score_basis(
@@ -438,7 +459,7 @@ def refresh_leaderboard_score_basis(
         raise ValueError("La participation au classement est inactive")
     if not _has_current_consent(profile):
         raise ValueError("Le consentement au classement doit être renouvelé")
-    score, basis, missing = _official_leaderboard_score(db, account)
+    score, basis, missing, ues = _official_leaderboard_score(db, account)
     if not score.eligible or missing:
         raise ValueError(
             "Les ECTS officiels COMPETENCES doivent être à jour avant l'actualisation : "
@@ -448,7 +469,7 @@ def refresh_leaderboard_score_basis(
     profile.score_ects_basis = basis
     profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.updated_at = now
-    _store_published_score(account, profile, score)
+    _store_published_score(account, profile, score, ues)
 
 
 def _reset_participation_for_reconsent(
@@ -482,7 +503,7 @@ def reconcile_participating_leaderboard_basis(
         or account.is_disabled
     ):
         return "unchanged"
-    score, basis, missing = _official_leaderboard_score(db, account)
+    score, basis, missing, ues = _official_leaderboard_score(db, account)
     if not score.eligible or missing:
         if missing:
             disputed = db.scalar(select(UeSetting.code).where(
@@ -499,7 +520,7 @@ def reconcile_participating_leaderboard_basis(
         return "pending"
     if not complete_pass:
         return "unchanged"
-    _store_published_score(account, profile, score, import_id=import_id)
+    _store_published_score(account, profile, score, ues, import_id=import_id)
     profile.refresh_recommended_at = None
     if profile.score_ects_basis == basis and _basis_is_current(account, profile):
         return "unchanged"
@@ -801,6 +822,10 @@ def board_view(
     )
 
     entries: list[dict] = []
+    owner_rank = {
+        "status": "campus_filtered" if campus_filter not in ("all", viewer.campus) else "unavailable",
+        "rank": None,
+    }
 
     def add_entry(
         *,
@@ -811,7 +836,11 @@ def board_view(
         verified_at: datetime | None,
     ) -> None:
         wishes = preferences_by_account.get(profile.account_id, [])
-        if taf_filter is not None and not matches_scope(wishes, taf_filter, taf_scope):
+        hidden_by_taf = taf_filter is not None and not matches_scope(wishes, taf_filter, taf_scope)
+        if profile.account_id == viewer.id:
+            owner_status = "stale" if rank is None else "taf_filtered" if hidden_by_taf else "ranked"
+            owner_rank.update(status=owner_status, rank=rank)
+        if hidden_by_taf:
             return
         entries.append(
             {
@@ -854,6 +883,7 @@ def board_view(
         "calculated_at": now,
         "participant_count": len(entries),
         "entries": entries,
+        "owner_rank": owner_rank,
         "taf_filter": taf_filter,
         "taf_scope": taf_scope,
         "taf_disclaimer": TAF_DISCLAIMER,
@@ -872,7 +902,7 @@ def leaderboard_view(
     taf_scope: str = "any",
 ) -> dict:
     profile = _profile_for(db, account)
-    score, _basis, _missing = _official_leaderboard_score(db, account)
+    score, basis, _missing, ues = _official_leaderboard_score(db, account)
     result = _profile_view(account, profile, score)
     selected_cohort = "official"
     if campus_filter not in CAMPUSES | {"all"}:
@@ -881,8 +911,8 @@ def leaderboard_view(
     validate_taf_scope(taf_scope)
     result["rules"] = rules_view()
     result["board"] = None
-    if result["state"] == "active" and academic_segment(account) is not None:
-        result["board"] = board_view(
+    if profile is not None and result["state"] == "active" and academic_segment(account) is not None:
+        board = board_view(
             db,
             viewer=account,
             metric=metric,
@@ -891,6 +921,18 @@ def leaderboard_view(
             taf_filter=taf_filter,
             taf_scope=taf_scope,
         )
+        board["simulation_ues"] = None
+        # Simulation requires a publication that attests its exact per-UE inputs.
+        if (
+            metric == "average"
+            and score.eligible
+            and profile.score_ects_basis == basis
+            and profile.published_score == asdict(score)
+            and ensure_utc(profile.published_verified_at) == ensure_utc(account.last_successful_sync_at)
+            and profile.published_simulation_basis_digest == canonical_digest(ues)
+        ):
+            board["simulation_ues"] = ues
+        result["board"] = board
     return result
 
 
@@ -931,7 +973,7 @@ def join_leaderboard(
                 "Actualise PASS ou contacte l'administrateur."
             ),
         )
-    score, basis, missing = _official_leaderboard_score(db, account)
+    score, basis, missing, ues = _official_leaderboard_score(db, account)
     if score.note_count == 0:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -969,7 +1011,7 @@ def join_leaderboard(
     profile.score_basis_updated_at = account.ue_metadata_refreshed_at or now
     profile.refresh_recommended_at = None
     profile.updated_at = now
-    _store_published_score(account, profile, score)
+    _store_published_score(account, profile, score, ues)
 
 
 def update_leaderboard_classification(

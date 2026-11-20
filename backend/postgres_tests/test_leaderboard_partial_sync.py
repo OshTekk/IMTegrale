@@ -86,7 +86,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         )
         assert joined.status_code == 201, joined.text
         with SessionLocal.begin() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0032"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0033"
             account = db.get(Account, account_id)
             account.sync_cooldown_until = None
             profile = db.get(LeaderboardProfile, account_id)
@@ -175,6 +175,13 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
             view = client.get("/api/v1/leaderboard", params={"metric": metric}).json()
             assert view["state"] == "active"
             assert [entry["score"] for entry in view["board"]["entries"] if entry["is_self"]] == [expected]
+            assert view["board"]["owner_rank"] == {"status": "ranked", "rank": 1}
+            if metric == "average":
+                assert view["board"]["simulation_ues"] == [
+                    {"code": "ENT130", "average": 18.0, "credits": 5.0},
+                    {"code": "MGP210", "average": 17.0, "credits": 2.0},
+                    {"code": "SIT130", "average": 15.0, "credits": 4.0},
+                ]
 
         if legacy_repair:
             return
@@ -323,7 +330,7 @@ def test_partial_competences_restores_both_rankings_without_new_consent(monkeypa
         # clear the projection even if its pre-commit version is still NULL.
         projection_fields = (
             "published_import_id", "published_score", "published_verified_at",
-            "published_segment", "published_score_blocked",
+            "published_segment", "published_score_blocked", "published_simulation_basis_digest",
         )
         with SessionLocal.begin() as db:
             profile = db.get(LeaderboardProfile, account_id)

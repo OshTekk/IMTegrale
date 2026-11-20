@@ -33,6 +33,7 @@ import { apiData, throwOnApiError } from "../lib/generatedApi";
 import { queryKeys, useLeaderboard, useSession } from "../lib/queries";
 import { reorderTafWishes, sameTafOrder, tafPositionLabel, withTafRank } from "../lib/taf";
 import type { Campus, LeaderboardMetric, LeaderboardView, TafCode, TafScope, TafWish, TafWishesView } from "../types";
+import { LeaderboardOwnerPanel } from "./LeaderboardOwnerPanel";
 
 const CAMPUS_LABELS: Record<Campus, string> = {
   rennes: "Rennes",
@@ -402,9 +403,16 @@ function PendingView({ view, onManage }: { view: LeaderboardView; onManage: () =
       <section className="leaderboard-pending-panel">
         <h2>En attente des résultats officiels</h2>
         <p>
-          Ton consentement est conservé. Ton profil sera affiché dès que les ECTS officiels de tes UE PASS seront
-          vérifiés.
+          Ton consentement est conservé. Ton profil sera affiché dès que le score établi à partir de tes résultats
+          officiels pourra être publié.
         </p>
+        {view.eligibility.missing.length > 0 && (
+          <ul>
+            {view.eligibility.missing.map((item) => (
+              <li key={item}>{MISSING_LABELS[item]}</li>
+            ))}
+          </ul>
+        )}
         <button className="secondary-button" type="button" onClick={onManage}>
           Gérer ma participation
         </button>
@@ -744,6 +752,14 @@ function ActiveLeaderboard({
         </div>
       </section>
 
+      {board ? (
+        <LeaderboardOwnerPanel board={board} />
+      ) : (
+        <section className="leaderboard-owner">
+          <h2>Ton rang</h2>
+          <p>Le classement nécessite un cursus et une promotion confirmés.</p>
+        </section>
+      )}
       <section className="leaderboard-board">
         <header>
           <div>
@@ -1175,17 +1191,8 @@ export function LeaderboardPage() {
       )}
       {view.state === "active" && (
         <>
-          <TafWishesPanel
-            data={tafWishes.data}
-            isPending={tafWishes.isPending}
-            isError={tafWishes.isError}
-            error={tafWishes.error}
-            saving={replaceTaf.isPending}
-            mutationError={tafMutationError}
-            onSave={saveTafWishes}
-            onRetry={() => tafWishes.refetch()}
-          />
           <ActiveLeaderboard
+            key={accountId}
             view={view}
             metric={metric}
             setMetric={setMetric}
@@ -1200,6 +1207,16 @@ export function LeaderboardPage() {
             setTafScope={setTafScope}
             onRules={() => setRulesOpen(true)}
             onManage={() => setPrivacyOpen(true)}
+          />
+          <TafWishesPanel
+            data={tafWishes.data}
+            isPending={tafWishes.isPending}
+            isError={tafWishes.isError}
+            error={tafWishes.error}
+            saving={replaceTaf.isPending}
+            mutationError={tafMutationError}
+            onSave={saveTafWishes}
+            onRetry={() => tafWishes.refetch()}
           />
         </>
       )}

@@ -57,7 +57,7 @@ TO "botnote-sync";
 GRANT SELECT, UPDATE ON TABLE accounts TO "botnote-sync";
 DO $imt_login$
 BEGIN
-    IF EXISTS (SELECT 1 FROM alembic_version WHERE version_num = '0032') THEN
+    IF EXISTS (SELECT 1 FROM alembic_version WHERE version_num IN ('0032', '0033')) THEN
         GRANT INSERT ON TABLE accounts TO "botnote-sync";
     END IF;
 END
