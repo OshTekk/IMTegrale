@@ -11,6 +11,7 @@
 - Phase 1.3 hors ligne, essai unique `537f904`. Migration 0029 → 0032, témoin, contrats SQL, restauration sur second cluster, web 0029 et rapprochement du premier envoi Telegram vérifiés.
 - VM arrêtée sur une assertion non identifiée après démarrage des workers restaurés. Drop-in calendrier ciblé, trois `PermissionError` absentes du journal de cet essai. Reprise complète sous 120 s et absence de doublon sans preuve terminale.
 - Web 0032, PostgreSQL Unix et refus noyau IPv4/IPv6 vérifiés. Sondes mTLS, clés natives et parcours 503/202, ticket et CSRF préparés, non atteints dans cet essai. Nettoyage invité et hôte vérifié, zéro processus QEMU et zéro disque temporaire. Revue de la preuve PASS. Voir `tmp/phase13-qualification-66162ab/RESULTAT.md`.
+- Reprise Phase 1.3 depuis `343058e`. [Correctif de journalisation](docs/phase13-qualification/README.md) préparé sur une copie locale du support. Contrôles nommés avec début et résultat, tests locaux sans services ni réseau, seuil de reprise 120 s conservé.
 - Correctif PASS et COMPETENCES `51c66c1`, reviewer PASS, Ruff PASS, 102 tests ciblés et 1 307 backend PASS. PostgreSQL 15 sur socket Unix, 137 PASS et 2 baselines opt-in ignorées, nettoyage vérifié. Fixtures dans `tests/fixtures/golden/` et journaux dans `tmp/phase13-pass-regression/`.
 
 ## Pièges et invariants
@@ -28,6 +29,6 @@
 
 ## Prochain jalon
 
-- La Phase 1.3 et la décision de mise en service restent ouvertes. Pour une reprise autorisée distincte, journaliser chaque assertion du scénario restauré et obtenir les preuves finales des files, de Telegram et de l’admission 0032. Seuil de reprise 120 s conservé.
+- La Phase 1.3 et la décision de mise en service restent ouvertes. Attendre un essai VM explicitement autorisé pour empaqueter la copie instrumentée et relever les preuves finales des files, de Telegram et de l’admission 0032.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
