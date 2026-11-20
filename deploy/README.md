@@ -521,3 +521,34 @@ l'observabilité et les pauses runtime G6. G5B se rollbacke vers
 G5A sans downgrade de la base ni modification des clés systemd. Un rollback
 applicatif conserve la base migrée. Ne pas downgrader `0017` en production et
 révoquer toutes les sessions avant tout retour antérieur à G4.
+
+### Connexion IMT via le worker et réseau du web
+
+Le schéma 0032 ajoute une file pour les demandes IMT. La connexion IMT utilise
+une paire X25519 dédiée dans le credstore systemd. Générer
+la paire avec `X25519PrivateKey.generate()` depuis le runtime installé et écrire
+les 32 octets de `private_bytes_raw()` et `public_key().public_bytes_raw()`
+dans `/etc/credstore/imt-login-request-private` et
+`/etc/credstore/imt-login-request-public`, fichiers `root:root 0400`.
+Provisionner la paire en staging avant de démarrer les unités. Le web reçoit
+uniquement le fichier public. Les sessions web existantes restent accessibles
+en cas d’absence de cette paire.
+Drainer les demandes actives avant une rotation, puis relancer les deux unités
+avec la nouvelle paire. Les demandes ont une durée de vie maximale de cinq minutes.
+
+Installer `botnote-web.socket` avec `botnote-web.service`. Le socket écoute
+par défaut sur `127.0.0.1:8443`. Pour un proxy distant, définir un drop-in
+systemd pour le socket et reprendre l’adresse privée précédemment fournie par
+`BOTNOTE_BIND_HOST` en vidant d’abord `ListenStream=` puis en définissant
+`ListenStream=ADRESSE_PRIVÉE:8443`. Le web attend son unique descripteur
+d’écoute de systemd et conserve le mTLS. Son réseau privé refuse les sockets
+IP créés par le processus, tandis que PostgreSQL reste accessible par socket
+Unix. Les reconnexions PASS et les vérifications d’enrôlement utilisent la
+file IMT du worker sync, traitée indépendamment de la file de synchronisation.
+Le test Telegram passe par le worker outbox.
+
+Appliquer le script de provisionnement du rôle PostgreSQL après la migration
+0032. Le worker sync peut alors créer le compte initial et stocker les
+résultats validés. La session web et son jeton CSRF sont délivrés par le web
+lors de la consommation du ticket. Définir `BOTNOTE_ALLOW_IMT_SIGNUP` à la
+même valeur pour le web et le worker sync, dans leur environnement commun.

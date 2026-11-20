@@ -742,7 +742,7 @@ def test_auth_session_exposes_only_the_learning_ux_contract(client, monkeypatch)
     }
     assert login.status_code == 200, login.text
     assert login.json()["learning"] == expected
-    assert events == ["db-open", "db-closed", "bundle-loaded"]
+    assert events == ["db-open", "db-closed", "db-open", "db-closed", "bundle-loaded"]
     assert client.get("/api/v1/auth/session").json()["learning"] == expected
 
     with SessionLocal() as db:

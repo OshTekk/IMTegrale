@@ -18,8 +18,9 @@ import { BrandMark, Logo } from "../components/Logo";
 import { GitHubMark } from "../components/GitHubMark";
 import { SourceNotice } from "../components/SourceNotice";
 import { ThemeToggle } from "../components/ThemeToggle";
-import { authLoginImt, authLoginToken } from "../generated/api/sdk.gen";
+import { authLoginToken } from "../generated/api/sdk.gen";
 import { apiData, throwOnApiError } from "../lib/generatedApi";
+import { loginWithImt } from "../lib/imtLogin";
 import { authenticateWithPasskey, passkeysSupported } from "../lib/passkeys";
 import { replaceSessionState } from "../lib/queries";
 import { broadcastSessionChange } from "../lib/sessionSync";
@@ -37,12 +38,9 @@ export function LoginPage() {
     mutationFn: async () => {
       if (mode === "passkey") return authenticateWithPasskey();
       if (mode === "imt") {
-        return apiData(
-          authLoginImt({
-            body: { username, password },
-            throwOnError: throwOnApiError,
-          }),
-        );
+        const pending = loginWithImt(username, password);
+        setPassword("");
+        return pending;
       }
       return apiData(
         authLoginToken({
@@ -82,7 +80,7 @@ export function LoginPage() {
           <p>Résultats PASS, ECTS officiels, agenda, simulations, moyenne et GPA réunis dans un espace personnel.</p>
           <div className="security-points">
             <span>
-              <ShieldCheck size={18} /> Mot de passe IMT jamais conservé
+              <ShieldCheck size={18} /> Mot de passe IMT chiffré pour la connexion
             </span>
             <span>
               <LockKeyhole size={18} /> Session PASS/HUB chiffrée, 30 jours maximum

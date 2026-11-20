@@ -43,6 +43,7 @@ from app.routers import (
     tokens,
 )
 from app.security import get_auth_context, require_action
+from app.services.imt_login_ticket_crypto import load_login_public_key
 from app.services.imt_sync_credential_crypto import (
     load_web_imt_sync_credential_sealer,
 )
@@ -127,6 +128,7 @@ app = FastAPI(
     generate_unique_id_function=stable_operation_id,
 )
 app.state.pass_session_sealer = web_pass_session_sealer
+app.state.imt_login_public_key = load_login_public_key()
 app.state.imt_sync_credential_sealer = web_imt_sync_credential_sealer
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings_config.allowed_hosts)
 app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings_config.max_request_bytes)

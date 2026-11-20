@@ -14,6 +14,7 @@ from app.crypto import (
     RecipientPublicKey,
 )
 from app.crypto.errors import HpkeEnvelopeError
+from app.services.imt_login_ticket_crypto import LOGIN_PRIVATE, LOGIN_PUBLIC
 from app.services.imt_sync_credential_crypto import (
     ImtSyncCredentialOpener,
     ImtSyncCredentialSealer,
@@ -37,7 +38,7 @@ REQUIRED_CREDENTIAL_NAMES = frozenset(
         SESSION_PUBLIC,
     }
 )
-ALLOWED_CREDENTIAL_NAMES = REQUIRED_CREDENTIAL_NAMES | {OWNER_CREDENTIAL_NAME}
+ALLOWED_CREDENTIAL_NAMES = REQUIRED_CREDENTIAL_NAMES | {OWNER_CREDENTIAL_NAME, LOGIN_PRIVATE, LOGIN_PUBLIC}
 RAW_X25519_KEY_BYTES = 32
 
 
@@ -63,9 +64,10 @@ class PurposeCredentials:
 class SyncWorkerCredentials:
     credential: PurposeCredentials
     service_session: PurposeCredentials
+    login_request: PurposeCredentials | None = None
 
     def __repr__(self) -> str:
-        return "SyncWorkerCredentials(purposes=2)"
+        return f"SyncWorkerCredentials(purposes={2 + (self.login_request is not None)})"
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -74,6 +76,7 @@ class SyncRuntimeContext:
     imt_sync_credential_sealer: ImtSyncCredentialSealer
     pass_session_sealer: PassSessionSealer
     pass_session_opener: PassSessionOpener
+    imt_login_keyring: RecipientPrivateKeyring | None = None
 
     def __repr__(self) -> str:
         return "SyncRuntimeContext(credential_crypto=<loaded>, pass_session_crypto=<loaded>)"
@@ -93,6 +96,7 @@ def build_sync_runtime_context(
         pass_session_opener=PassSessionOpener(
             credentials.service_session.private_keyring
         ),
+        imt_login_keyring=credentials.login_request.private_keyring if credentials.login_request else None,
     )
 
 
@@ -219,13 +223,27 @@ def load_sync_worker_credentials(
             private_name=SESSION_PRIVATE,
             public_name=SESSION_PUBLIC,
         )
+        login_request = None
+        if {LOGIN_PUBLIC, LOGIN_PRIVATE}.issubset(names):
+            try:
+                login_request = _purpose_credentials(
+                    directory_fd, private_name=LOGIN_PRIVATE, public_name=LOGIN_PUBLIC
+                )
+            except SyncWorkerCredentialError:
+                # The sync and PASS session capabilities have independent keys.
+                login_request = None
     finally:
         os.close(directory_fd)
     if credential.public_key.key_id == service_session.public_key.key_id:
         raise _credential_error("SYNC_HPKE_CREDENTIALS_INVALID")
+    if login_request and login_request.public_key.key_id in {
+        credential.public_key.key_id, service_session.public_key.key_id
+    }:
+        login_request = None
     return SyncWorkerCredentials(
         credential=credential,
         service_session=service_session,
+        login_request=login_request,
     )
 
 

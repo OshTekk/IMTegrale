@@ -7,11 +7,10 @@ from datetime import datetime
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.calculations import ue_code
 from app.database import utcnow
-from app.models import Account, WebSession
-from app.security import cleanup_sessions, create_web_session
-from app.services.events import record_event
+from app.models import Account
+from app.services.academic_import import record_academic_import
 from app.services.imt import CompetencyUe, PassEntry, PassProfile
 from app.services.pass_session_crypto import PassSessionSealer
 from app.services.pass_sessions import store_service_session_if_reusable
@@ -40,14 +39,6 @@ class ImtLoginAuthority:
 class LockedImtLogin:
     account: Account
     new_account: bool
-
-
-@dataclass(frozen=True, slots=True)
-class FinalizedImtLogin:
-    account: Account
-    web_session: WebSession
-    session_token: str
-    csrf_token: str
 
 
 def capture_imt_login_authority(
@@ -154,7 +145,7 @@ def lock_imt_login_account(
     return LockedImtLogin(account=account, new_account=new_account)
 
 
-def finalize_imt_login(
+def persist_imt_login(
     db: Session,
     *,
     locked_login: LockedImtLogin,
@@ -165,16 +156,14 @@ def finalize_imt_login(
     pass_session_sealer: PassSessionSealer,
     hub_attempted: bool,
     hub_succeeded: bool,
-    user_agent: str,
-    settings: Settings,
+    competency_invalid_credits: int = 0,
     now: datetime | None = None,
-) -> FinalizedImtLogin:
-    """Persist every successful-login side effect in the locked transaction."""
+) -> None:
+    """Persist the portal result in the caller's locked transaction."""
 
     try:
         account = locked_login.account
         current = now or utcnow()
-        account.last_login_at = current
         account.student_status_verified_at = current
         if locked_login.new_account:
             set_login_sync_cooldown(account, current)
@@ -185,7 +174,23 @@ def finalize_imt_login(
                 actor="owner",
                 initial_import=True,
             )
-            apply_competency_ues(db, account, competency_ues, actor="owner")
+            competency = apply_competency_ues(
+                db, account, competency_ues, actor="owner", invalid_credits=competency_invalid_credits
+            )
+            if competency_ues is None:
+                competency_state = "failed" if hub_attempted else "cached"
+            elif competency_invalid_credits or competency["preserved"]:
+                competency_state = "partial"
+            else:
+                competency_state = "fresh" if competency["total"] else "empty"
+            record_academic_import(
+                db,
+                account_id=account.id,
+                recorded_at=current,
+                sync_request_id=None,
+                competences_status=competency_state,
+                imported_codes={ue_code(entry.ue_code) for entry in competency_ues or []},
+            )
         apply_pass_profile(account, profile)
         stored_session = store_service_session_if_reusable(
             db,
@@ -200,29 +205,6 @@ def finalize_imt_login(
             account.auto_sync_paused_reason = "reauth_required"
             account.auto_sync_paused_at = current
 
-        cleanup_sessions(db)
-        web_session, session_token, csrf_token = create_web_session(
-            db,
-            account=account,
-            role="owner",
-            auth_method="imt",
-            user_agent=user_agent,
-            settings=settings,
-        )
-        record_event(
-            db,
-            account_id=account.id,
-            kind="auth:login",
-            actor="owner",
-            payload={"method": "imt"},
-        )
-        db.commit()
-        return FinalizedImtLogin(
-            account=account,
-            web_session=web_session,
-            session_token=session_token,
-            csrf_token=csrf_token,
-        )
     except Exception:
         db.rollback()
         raise

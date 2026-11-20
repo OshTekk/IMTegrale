@@ -170,3 +170,46 @@ def test_sync_role_is_idempotent_non_privileged_and_can_process_a_fictitious_job
         "UPDATE imt_sync_credentials SET consent_version = consent_version"
     )
     _assert_denied("ALTER TABLE imt_sync_credentials ADD COLUMN forbidden integer")
+
+
+def test_provisioned_runtime_roles_can_append_but_cannot_alter_academic_history():
+    with engine.begin() as connection:
+        connection.exec_driver_sql("""
+            DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'botnote') THEN
+                    CREATE ROLE botnote NOLOGIN;
+                END IF;
+            END $$
+        """)
+    _provision_role()
+    _provision_role()
+    with SessionLocal.begin() as db:
+        account = Account(imt_username="journal@example.test", display_name="Fictif")
+        db.add(account)
+        db.flush()
+        account_id = account.id
+
+    with engine.begin() as connection:
+        for role in ("botnote", "botnote-sync"):
+            connection.exec_driver_sql(f'SET LOCAL ROLE "{role}"')
+            connection.execute(text("""
+                INSERT INTO academic_imports
+                    (id, account_id, pass_digest, recorded_at, competences_status)
+                VALUES (:role, :account_id, :digest, now(), 'cached')
+            """), {"role": role, "account_id": account_id, "digest": "a" * 64})
+            for table in ("academic_imports", "academic_changes"):
+                assert connection.scalar(text(f"SELECT count(*) FROM {table}")) >= 0
+                for statement in (
+                    f"UPDATE {table} SET account_id = account_id",
+                    f"DELETE FROM {table}",
+                    f"TRUNCATE {table} CASCADE",
+                    f"ALTER TABLE {table} DISABLE TRIGGER protect_academic_history",
+                ):
+                    with pytest.raises(DBAPIError), connection.begin_nested():
+                        connection.exec_driver_sql(statement)
+            connection.exec_driver_sql("RESET ROLE")
+
+    with SessionLocal.begin() as db:
+        db.delete(db.get(Account, account_id))
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM academic_imports")) == 0

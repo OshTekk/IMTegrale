@@ -2848,6 +2848,68 @@
         "title": "CalendarSubscriptionUpdate",
         "type": "object"
       },
+      "CompetencesSyncFreshnessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "excluded_status": {
+            "title": "Excluded Status",
+            "type": "integer"
+          },
+          "invalid_credits": {
+            "title": "Invalid Credits",
+            "type": "integer"
+          },
+          "missing_semester": {
+            "title": "Missing Semester",
+            "type": "integer"
+          },
+          "preserved": {
+            "title": "Preserved",
+            "type": "integer"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "state": {
+            "enum": [
+              "fresh",
+              "partial",
+              "cached",
+              "failed",
+              "rejected",
+              "empty",
+              "not_read",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "refreshed_at",
+          "accepted",
+          "preserved",
+          "invalid_credits",
+          "excluded_status",
+          "missing_semester"
+        ],
+        "title": "CompetencesSyncFreshnessResponse",
+        "type": "object"
+      },
       "DashboardAccountResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3374,6 +3436,40 @@
         "title": "GradeScaleResponse",
         "type": "object"
       },
+      "ImtLoginAcceptedResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "expires_in"
+        ],
+        "title": "ImtLoginAcceptedResponse",
+        "type": "object"
+      },
+      "ImtLoginPendingResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "pending",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ImtLoginPendingResponse",
+        "type": "object"
+      },
       "ImtLoginRequest": {
         "properties": {
           "password": {
@@ -3394,6 +3490,20 @@
           "password"
         ],
         "title": "ImtLoginRequest",
+        "type": "object"
+      },
+      "ImtLoginTicketRequest": {
+        "properties": {
+          "ticket": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "title": "ImtLoginTicketRequest",
         "type": "object"
       },
       "LeaderboardBoardResponse": {
@@ -6313,6 +6423,9 @@
             "title": "Server Time",
             "type": "string"
           },
+          "sources": {
+            "$ref": "#/components/schemas/SyncSourcesResponse"
+          },
           "state": {
             "enum": [
               "available",
@@ -6334,7 +6447,8 @@
           "active_until",
           "server_time",
           "last_request",
-          "pass_access"
+          "pass_access",
+          "sources"
         ],
         "title": "ManualSyncResponse",
         "type": "object"
@@ -7927,6 +8041,38 @@
           "service_session"
         ],
         "title": "PassReconnectResponse",
+        "type": "object"
+      },
+      "PassSyncFreshnessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "state": {
+            "enum": [
+              "fresh",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "refreshed_at"
+        ],
+        "title": "PassSyncFreshnessResponse",
         "type": "object"
       },
       "PasskeyAuthenticationVerify": {
@@ -9809,6 +9955,23 @@
           "enabled"
         ],
         "title": "SyncSetupUpdate",
+        "type": "object"
+      },
+      "SyncSourcesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "competences": {
+            "$ref": "#/components/schemas/CompetencesSyncFreshnessResponse"
+          },
+          "pass": {
+            "$ref": "#/components/schemas/PassSyncFreshnessResponse"
+          }
+        },
+        "required": [
+          "pass",
+          "competences"
+        ],
+        "title": "SyncSourcesResponse",
         "type": "object"
       },
       "SyncStartResponse": {
@@ -13876,11 +14039,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthenticatedSessionResponse"
+                  "$ref": "#/components/schemas/ImtLoginAcceptedResponse"
                 }
               }
             },
@@ -13978,6 +14141,145 @@
           }
         },
         "summary": "Login Imt",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/imt/result": {
+      "post": {
+        "operationId": "auth_redeem_imt_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImtLoginTicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ImtLoginPendingResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthenticatedSessionResponse"
+                    }
+                  ],
+                  "title": "Response Auth Redeem Imt Login"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête refusée"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Authentification requise"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Action interdite"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Ressource introuvable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflit d'état"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Demande expirée"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Requête trop volumineuse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation impossible"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Limite temporaire atteinte"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service temporairement indisponible"
+          }
+        },
+        "summary": "Redeem Imt Login",
         "tags": [
           "auth"
         ]

@@ -43,7 +43,7 @@ def test_public_explanations_match_the_service_session_model() -> None:
     demo = read("frontend/src/pages/DemoPage.tsx")
     security = read("SECURITY.md")
 
-    assert "Mot de passe IMT jamais conservé" in login
+    assert "Mot de passe IMT chiffré pour la connexion" in login
     assert "Retrait et effacement" in trust
     assert "il ne remplace pas les règles du SI" not in trust
     assert "charte RENATER" not in trust

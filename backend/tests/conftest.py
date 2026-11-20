@@ -25,12 +25,16 @@ os.environ["BOTNOTE_PASS_DAILY_QUOTA"] = "48"
 from app.crypto import RecipientPrivateKey, RecipientPrivateKeyring  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.routers.settings import _telegram_test_status  # noqa: E402
+from app.services.jobs import process_one  # noqa: E402
 from app.services.sync_worker_credentials import (  # noqa: E402
     PurposeCredentials,
     SyncRuntimeContext,
     SyncWorkerCredentials,
     build_sync_runtime_context,
 )
+
+from tests.imt_test_client import LOGIN_PURPOSE, ImtJourneyClient, process_internal_result  # noqa: E402
 
 
 def _loopback_or_local_socket(address: object) -> bool:
@@ -91,8 +95,20 @@ def fresh_database():
 
 @pytest.fixture
 def client() -> TestClient:
-    with TestClient(app, base_url="https://testserver") as test_client:
+    with ImtJourneyClient(app, base_url="https://testserver") as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def synthetic_imt_worker(monkeypatch):
+    monkeypatch.setitem(app.state._state, "imt_login_public_key", LOGIN_PURPOSE.public_key)
+    monkeypatch.setattr("app.services.imt_login_jobs._read_internal_result", process_internal_result)
+
+    def process_telegram_test(message_id):
+        process_one("outbox")
+        return _telegram_test_status(message_id)
+
+    monkeypatch.setattr("app.routers.settings._telegram_test_status", process_telegram_test)
 
 
 @pytest.fixture

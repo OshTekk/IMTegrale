@@ -170,7 +170,7 @@ def test_imt_login_rejects_oversized_fields_before_the_gateway(
     def forbidden_gateway(**_kwargs) -> None:
         raise AssertionError("the gateway must not receive an invalid login body")
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", forbidden_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", forbidden_gateway)
     response = client.post("/api/v1/auth/login/imt", json=payload)
 
     assert response.status_code == 422

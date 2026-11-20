@@ -14,7 +14,16 @@ import requests
 from app.config import get_settings
 from app.crypto import RecipientPrivateKey, RecipientPrivateKeyring
 from app.database import SessionLocal, utcnow
-from app.models import Account, DurableJob, Event, Note, NotificationOutbox, SyncRequest
+from app.models import (
+    AcademicChange,
+    AcademicImport,
+    Account,
+    DurableJob,
+    Event,
+    Note,
+    NotificationOutbox,
+    SyncRequest,
+)
 from app.services import jobs
 from app.services import sync as sync_service
 from app.services.imt import ImtFetchError, ImtPassClient, PassEntry
@@ -26,7 +35,7 @@ from app.services.sync_worker_credentials import (
     SyncWorkerCredentials,
     build_sync_runtime_context,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 
@@ -99,6 +108,12 @@ def effects(account_id, request_id):
         assert request is not None
         return {
             "notes": len(list(db.scalars(select(Note).where(Note.account_id == account_id)))),
+            "imports": db.scalar(select(func.count()).select_from(AcademicImport).where(
+                AcademicImport.account_id == account_id,
+            )),
+            "revisions": db.scalar(select(func.count()).select_from(AcademicChange).where(
+                AcademicChange.account_id == account_id,
+            )),
             "outbox": len(
                 list(
                     db.scalars(select(NotificationOutbox).where(NotificationOutbox.account_id == account_id))
@@ -172,6 +187,8 @@ def test_superseded_worker_cannot_commit_domain_or_success_effects(
                 assert job is not None and job.worker_id == replacement.worker_id
             assert effects(account_id, request_id) == {
                 "notes": 0,
+                "imports": 0,
+                "revisions": 0,
                 "outbox": 0,
                 "completed_events": 0,
                 "request_status": "running",
@@ -188,6 +205,8 @@ def test_superseded_worker_cannot_commit_domain_or_success_effects(
         assert (job.status, job.worker_id) == ("running", replacement.worker_id)
     assert effects(account_id, request_id) == {
         "notes": 0,
+        "imports": 0,
+        "revisions": 0,
         "outbox": 0,
         "completed_events": 0,
         "request_status": "running",
@@ -197,6 +216,8 @@ def test_superseded_worker_cannot_commit_domain_or_success_effects(
     assert jobs.finish_job(replacement, success=True) is True
     assert effects(account_id, request_id) == {
         "notes": 1,
+        "imports": 1,
+        "revisions": 1,
         "outbox": 1,
         "completed_events": 1,
         "request_status": "succeeded",
@@ -208,6 +229,8 @@ def test_current_owner_can_commit_and_acknowledge(synthetic_sync):
     jobs._process_sync_job(claim, runtime)
     assert effects(account_id, request_id) == {
         "notes": 1,
+        "imports": 1,
+        "revisions": 1,
         "outbox": 1,
         "completed_events": 1,
         "request_status": "succeeded",
@@ -275,6 +298,8 @@ def test_stale_failure_or_deferral_cannot_finalize_replacement(synthetic_sync, m
             worker.result(timeout=15)
     assert effects(account_id, request_id) == {
         "notes": 0,
+        "imports": 0,
+        "revisions": 0,
         "outbox": 0,
         "completed_events": 0,
         "request_status": "running",
@@ -325,6 +350,8 @@ def test_recovery_cannot_transfer_ownership_between_fence_and_domain_commit(synt
         worker.result(timeout=15)
     assert effects(account_id, request_id) == {
         "notes": 1,
+        "imports": 1,
+        "revisions": 1,
         "outbox": 1,
         "completed_events": 1,
         "request_status": "succeeded",
@@ -337,6 +364,8 @@ def test_recovery_cannot_transfer_ownership_between_fence_and_domain_commit(synt
     assert jobs.finish_job(replacement, success=True) is True
     assert effects(account_id, request_id) == {
         "notes": 1,
+        "imports": 1,
+        "revisions": 1,
         "outbox": 1,
         "completed_events": 1,
         "request_status": "succeeded",
@@ -374,6 +403,8 @@ def test_expiry_without_recovery_does_not_revoke_owner_or_hold_network_locks(syn
         worker.result(timeout=15)
     assert effects(account_id, request_id) == {
         "notes": 1,
+        "imports": 1,
+        "revisions": 1,
         "outbox": 1,
         "completed_events": 1,
         "request_status": "succeeded",

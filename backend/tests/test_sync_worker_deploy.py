@@ -27,12 +27,14 @@ def test_dedicated_unit_has_fixed_credentials_and_hardening() -> None:
         "/opt/botnote/runtime/bin/botnote sync-worker"
     ) in unit
     assert "EnvironmentFile=/etc/botnote/botnote.env" not in unit
-    assert unit.count("LoadCredential=") == 6
+    assert unit.count("LoadCredential=") == 8
     for logical_name in (
         "imt-sync-credential-private",
         "imt-sync-credential-public",
         "pass-service-session-private",
         "pass-service-session-public",
+        "imt-login-request-private",
+        "imt-login-request-public",
         "autonomous-sync-canary-account-ids",
         "owner-imt-username",
     ):
@@ -84,7 +86,7 @@ def test_web_can_share_only_the_account_lock_boundary() -> None:
     unit = WEB_UNIT.read_text()
     assert "SupplementaryGroups=botnote-sync-lock" in unit
     assert "ReadWritePaths=/run/botnote-sync-locks" in unit
-    assert unit.count("LoadCredential=") == 3
+    assert unit.count("LoadCredential=") == 4
     assert (
         "LoadCredential=pass-service-session-public:/etc/botnote/sync-hpke/pass-service-session-v2.public.raw"
     ) in unit
@@ -115,6 +117,7 @@ def test_web_can_share_only_the_account_lock_boundary() -> None:
         "pass-service-session-private",
         "imt-sync-credential-private",
         "imt-sync-credential-public",
+        "imt-login-request-private",
     ):
         assert f"LoadCredential={forbidden_name}" not in unit
     assert "InaccessiblePaths=-/etc/botnote/sync-hpke" in unit

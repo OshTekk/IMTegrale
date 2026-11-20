@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,11 @@ def _view(
     taf: str | None = None,
     taf_scope: Literal["v1", "top3", "any"] = "any",
 ) -> dict:
+    if db.get_bind().dialect.name == "postgresql":
+        # Authentication and any participation changes have already committed
+        # their writes. Read visibility, notes and official grades at one MVCC snapshot.
+        db.rollback()
+        db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
     try:
         return leaderboard_view(
             db,
@@ -117,12 +123,18 @@ def activate_leaderboard(
     return _view(db, auth)
 
 
+def _locked_owner_profile(db: Session, auth: AuthContext) -> LeaderboardProfile | None:
+    # Match the worker and join paths so an erase sees an in-flight publication.
+    db.refresh(auth.account, with_for_update=True)
+    return db.get(LeaderboardProfile, auth.account.id, populate_existing=True, with_for_update=True)
+
+
 @router.delete("/participation", response_model=LeaderboardResponse)
 def withdraw_from_leaderboard(
     auth: AuthContext = Depends(require_owner_action),
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(LeaderboardProfile, auth.account.id)
+    profile = _locked_owner_profile(db, auth)
     if profile is not None and profile.is_participating:
         try:
             leave_leaderboard(profile)
@@ -143,7 +155,7 @@ def erase_leaderboard_data(
     auth: AuthContext = Depends(require_owner_action),
     db: Session = Depends(get_db),
 ) -> dict:
-    profile = db.get(LeaderboardProfile, auth.account.id)
+    profile = _locked_owner_profile(db, auth)
     if profile is not None:
         try:
             delete_leaderboard_data(auth.account, profile)

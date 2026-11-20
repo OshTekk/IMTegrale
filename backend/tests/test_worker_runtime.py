@@ -31,7 +31,7 @@ class OneCycleEvent:
 
 def _isolate_runtime(monkeypatch, event: OneCycleEvent) -> list[dict]:  # noqa: ANN001
     heartbeats: list[dict] = []
-    monkeypatch.setattr(worker_runtime.threading, "Event", lambda: event)
+    monkeypatch.setattr(worker_runtime, "_stop_event", lambda: event)
     monkeypatch.setattr(worker_runtime.signal, "signal", lambda *_args: None)
     monkeypatch.setattr(worker_runtime, "_runtime_instance_id", lambda kind: f"{kind}:fictif")
     monkeypatch.setattr(

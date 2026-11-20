@@ -4,7 +4,10 @@ import argparse
 import json
 import os
 import pwd
+import socket
 import ssl
+import sys
+from pathlib import Path
 
 import uvicorn
 
@@ -82,6 +85,7 @@ def main() -> None:
     serve = subparsers.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8080)
+    serve.add_argument("--systemd-socket", action="store_true")
 
     sync = subparsers.add_parser("sync")
     sync.add_argument("--account", required=True)
@@ -100,6 +104,24 @@ def main() -> None:
     key_rotation.add_argument("--dry-run", action="store_true")
     key_rotation.add_argument("--limit", type=int)
     subparsers.add_parser("operations-check")
+    leaderboard_repair = subparsers.add_parser("leaderboard-repair")
+    leaderboard_repair.add_argument("--account", required=True)
+    leaderboard_repair.add_argument("--apply", action="store_true")
+    academic_replay = subparsers.add_parser(
+        "academic-replay", help="Comparer des captures académiques synthétiques",
+    )
+    academic_replay.add_argument("--account", required=True)
+    pass_source = academic_replay.add_mutually_exclusive_group(required=True)
+    pass_source.add_argument("--pass-html", type=Path)
+    pass_source.add_argument("--pass-archive", type=Path)
+    academic_replay.add_argument("--hub-json", type=Path)
+    academic_replay.add_argument("--hub-archive", type=Path)
+    academic_replay.add_argument("--age-identity", type=Path)
+    academic_replay.add_argument("--captured-at")
+    academic_replay.add_argument("--parser-version")
+    academic_replay.add_argument("--partial-pass", action="store_true")
+    academic_replay.add_argument("--apply", action="store_true")
+    subparsers.add_parser("academic-archive-prune", help="Effacer les captures académiques expirées")
     operational_sequence = subparsers.add_parser("operational-sequence")
     operational_sequence.add_argument(
         "mode",
@@ -154,13 +176,64 @@ def main() -> None:
     )
 
     args = parser.parse_args()
-    configure_json_logging()
+    configure_json_logging(stream=sys.stderr if args.command == "academic-replay" else None)
     settings = get_settings()
     settings.validate_for_runtime(_runtime_role(args.command, getattr(args, "kind", None)))
 
-    if args.command == "serve":
-        uvicorn.run(
-            "app.main:app",
+    if args.command == "academic-replay":
+        from app.services.academic_archive import AcademicArchiveError
+        from app.services.academic_replay import (
+            read_archived_replay_batch,
+            read_replay_batch,
+            replay_academic_batch,
+            validate_replay_database,
+        )
+        from app.services.imt import ImtFetchError
+
+        try:
+            with SessionLocal() as db:
+                if args.pass_archive is not None:
+                    if args.age_identity is None or any((
+                        args.hub_json, args.captured_at, args.parser_version,
+                    )):
+                        raise ValueError("L’archive requiert une identité age et sa propre provenance")
+                    validate_replay_database(db, settings.environment)
+                    batch = read_archived_replay_batch(
+                        args.pass_archive, args.hub_archive, args.age_identity,
+                        complete_pass=not args.partial_pass,
+                    )
+                else:
+                    if any((args.age_identity, args.hub_archive)) or not all((
+                        args.captured_at, args.parser_version,
+                    )):
+                        raise ValueError("Indiquer l’horodatage et la version des fixtures en clair")
+                    batch = read_replay_batch(
+                        args.pass_html, args.hub_json, captured_at=args.captured_at,
+                        complete_pass=not args.partial_pass, parser_version=args.parser_version,
+                    )
+                report = replay_academic_batch(
+                    db, account_id=args.account, batch=batch, environment=settings.environment,
+                )
+                if args.apply:
+                    db.commit()
+                else:
+                    db.rollback()
+        except (ValueError, OSError, ImtFetchError, AcademicArchiveError) as exc:
+            parser.error(str(exc))
+        report["mode"] = "apply" if args.apply else "dry-run"
+        print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    elif args.command == "academic-archive-prune":
+        from app.services.academic_archive import AcademicArchiveError, purge_academic_archive
+
+        if settings.academic_archive_dir is None:
+            parser.error("Le répertoire de capture académique doit être configuré")
+        try:
+            removed = purge_academic_archive(settings.academic_archive_dir)
+            print(json.dumps({"expired_captures_removed": removed}))
+        except AcademicArchiveError as exc:
+            parser.error(str(exc))
+    elif args.command == "serve":
+        server_options = dict(
             host=args.host,
             port=args.port,
             workers=1,
@@ -176,6 +249,19 @@ def main() -> None:
             ssl_cert_reqs=ssl.CERT_REQUIRED,
             timeout_graceful_shutdown=10,
         )
+        if args.systemd_socket:
+            if os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+                raise SystemExit("WEB_LISTEN_SOCKET_UNAVAILABLE")
+            with socket.socket(fileno=3) as listener:
+                if (
+                    listener.family not in {socket.AF_INET, socket.AF_INET6}
+                    or not listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                ):
+                    raise SystemExit("WEB_LISTEN_SOCKET_INVALID")
+                listener.set_inheritable(False)
+                uvicorn.Server(uvicorn.Config("app.main:app", **server_options)).run(sockets=[listener])
+        else:
+            uvicorn.run("app.main:app", **server_options)
     elif args.command == "sync":
         print(
             json.dumps(
@@ -250,6 +336,14 @@ def main() -> None:
             alerts = operational_alert_codes(db, settings)
         print(json.dumps({"ok": not alerts, "alerts": alerts}, sort_keys=True))
         if alerts:
+            raise SystemExit(1)
+    elif args.command == "leaderboard-repair":
+        from app.services.leaderboard_repair import regularize_legacy_leaderboard_basis
+
+        with SessionLocal.begin() as db:
+            outcome = regularize_legacy_leaderboard_basis(db, args.account, apply=args.apply)
+        print(json.dumps({"outcome": outcome}))
+        if outcome == "ineligible":
             raise SystemExit(1)
     elif args.command == "operational-sequence":
         from app.operational_sequence_tool import execute_operational_sequence_operator

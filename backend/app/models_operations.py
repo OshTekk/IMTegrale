@@ -22,7 +22,7 @@ class DurableJob(Base):
     __tablename__ = "durable_jobs"
     __table_args__ = (
         UniqueConstraint("kind", "idempotency_key", name="uq_durable_jobs_kind_idempotency"),
-        CheckConstraint("kind IN ('sync', 'calendar')", name="ck_durable_jobs_kind"),
+        CheckConstraint("kind IN ('sync', 'calendar', 'imt_login')", name="ck_durable_jobs_kind"),
         CheckConstraint(
             "status IN ('queued', 'running', 'succeeded', 'dead_letter')",
             name="ck_durable_jobs_status",
@@ -66,7 +66,9 @@ class NotificationOutbox(Base):
     __tablename__ = "notification_outbox"
     __table_args__ = (
         UniqueConstraint("kind", "idempotency_key", name="uq_notification_outbox_kind_idempotency"),
-        CheckConstraint("kind IN ('telegram_new_notes')", name="ck_notification_outbox_kind"),
+        CheckConstraint(
+            "kind IN ('telegram_new_notes', 'telegram_test')", name="ck_notification_outbox_kind"
+        ),
         CheckConstraint(
             "status IN ('pending', 'sending', 'delivered', 'dead_letter')",
             name="ck_notification_outbox_status",

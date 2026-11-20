@@ -17,6 +17,7 @@ from app.routers import auth as auth_router
 from app.security import login_global_rate_limiter, login_rate_limiter
 from app.services import imt_login as imt_login_service
 from app.services.imt import ImtAuthenticationError, ImtFetchError, ImtNetworkError, PassProfile
+from app.services.jobs import process_one
 from app.services.login_rate_limits import _rate_key
 from app.services.pass_gateway import GatewayResult
 from app.services.pass_sessions import (
@@ -26,6 +27,7 @@ from app.services.pass_sessions import (
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
+from tests.imt_test_client import TEST_RUNTIME, complete_login
 
 _DEFAULT_AUTHENTICATED_USERNAME = object()
 
@@ -145,10 +147,11 @@ def _successful_gateway(
 
 
 def _login(client: TestClient, username: str):  # noqa: ANN202
-    return client.post(
+    accepted = client.post(
         "/api/v1/auth/login/imt",
         json={"username": username, "password": "synthetic-password"},
     )
+    return complete_login(client, accepted)
 
 
 def test_disable_committed_during_cas_prevents_every_login_side_effect(
@@ -168,8 +171,8 @@ def test_disable_committed_during_cas_prevents_every_login_side_effect(
         assert release_cas.wait(timeout=10)
         return _gateway_result(username, operation_id="synthetic-blocked-cas")
 
-    original_create_web_session = imt_login_service.create_web_session
-    original_record_event = imt_login_service.record_event
+    original_create_web_session = auth_router.create_web_session
+    original_record_event = auth_router.record_event
 
     def tracked_create_web_session(*args, **kwargs):  # noqa: ANN002,ANN003,ANN202
         session_issue_attempted.set()
@@ -179,9 +182,9 @@ def test_disable_committed_during_cas_prevents_every_login_side_effect(
         event_attempted.set()
         return original_record_event(*args, **kwargs)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", blocked_gateway)
-    monkeypatch.setattr(imt_login_service, "create_web_session", tracked_create_web_session)
-    monkeypatch.setattr(imt_login_service, "record_event", tracked_record_event)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", blocked_gateway)
+    monkeypatch.setattr(auth_router, "create_web_session", tracked_create_web_session)
+    monkeypatch.setattr(auth_router, "record_event", tracked_record_event)
 
     with (
         TestClient(app, base_url="https://postgres.test") as client,
@@ -230,7 +233,7 @@ def test_post_cas_disabled_flag_is_rechecked_independently_of_generation(
         assert release_cas.wait(timeout=10)
         return _gateway_result(username)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", blocked_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", blocked_gateway)
     with (
         TestClient(app, base_url="https://postgres.test") as client,
         ThreadPoolExecutor(max_workers=1) as executor,
@@ -278,7 +281,7 @@ def test_post_cas_authority_change_rejects_stale_login(
         assert release_cas.wait(timeout=10)
         return _gateway_result(username)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", blocked_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", blocked_gateway)
     with (
         TestClient(app, base_url="https://postgres.test") as client,
         ThreadPoolExecutor(max_workers=1) as executor,
@@ -341,7 +344,7 @@ def test_disabled_before_start_and_forbidden_signup_never_call_cas(
     def forbidden_gateway(**_kwargs) -> None:
         raise AssertionError("CAS must not run without pre-CAS authority")
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", forbidden_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", forbidden_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         disabled = _login(client, disabled_username)
     assert disabled.status_code == 401
@@ -365,7 +368,7 @@ def test_active_generation_is_bound_to_legitimate_imt_session(
 ) -> None:
     username = "atomic-active@imt-atlantique.fr"
     account_id = _create_account(username, access_generation=7)
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
 
     with TestClient(app, base_url="https://postgres.test") as client:
         response = _login(client, username)
@@ -378,8 +381,7 @@ def test_active_generation_is_bound_to_legitimate_imt_session(
     with SessionLocal() as db:
         account = db.get(Account, account_id)
         assert account is not None
-        assert account.last_login_at == account.student_status_verified_at
-        assert account.last_login_at is not None
+        assert account.last_login_at >= account.student_status_verified_at
         session = db.scalar(select(WebSession).where(WebSession.account_id == account_id))
         assert session is not None
         assert (session.access_generation, session.role, session.auth_method) == (7, "owner", "imt")
@@ -399,7 +401,7 @@ def test_authenticated_identity_and_profile_metadata_are_revalidated(
             authenticated_username="different-identity@imt-atlantique.fr",
         )
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", mismatched_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", mismatched_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         mismatch = _login(client, username)
     assert mismatch.status_code == 401
@@ -408,7 +410,7 @@ def test_authenticated_identity_and_profile_metadata_are_revalidated(
     def incoherent_gateway(**_kwargs) -> GatewayResult:
         return _gateway_result(username, profile_fetched=True)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", incoherent_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", incoherent_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         incoherent = _login(client, username)
     assert incoherent.status_code == 401
@@ -433,7 +435,7 @@ def test_first_login_creates_one_account_and_commits_access_atomically(
             ),
         )
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", profiled_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", profiled_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         response = _login(client, username)
 
@@ -476,7 +478,7 @@ def test_two_concurrent_first_logins_serialize_by_normalized_login(
             operation_id=f"synthetic-first-{call_number}",
         )
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", concurrent_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", concurrent_gateway)
     with (
         TestClient(app, base_url="https://postgres.test") as client,
         ThreadPoolExecutor(max_workers=2) as executor,
@@ -507,7 +509,7 @@ def test_first_login_takes_the_postgresql_advisory_lock(
         return original_execute(self, statement, *args, **kwargs)
 
     monkeypatch.setattr(Session, "execute", tracked_execute)
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         response = _login(client, "advisory-first@imt-atlantique.fr")
 
@@ -531,7 +533,7 @@ def test_cas_failure_never_reaches_finalization_or_logs_the_password(
     def failing_gateway(**_kwargs) -> GatewayResult:
         raise error_type("synthetic upstream failure")
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", failing_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", failing_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         response = _login(client, username)
 
@@ -547,7 +549,7 @@ def test_session_storage_failure_rolls_back_every_finalization_side_effect(
 ) -> None:
     username = "atomic-storage-rollback@imt-atlantique.fr"
     account_id = _create_account(username)
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
 
     def fail_storage(*_args, **_kwargs) -> None:
         raise PassSessionStorageUnavailable
@@ -573,12 +575,12 @@ def test_failure_after_session_flush_rolls_back_event_session_and_cookie(
 ) -> None:
     username = "atomic-event-rollback@imt-atlantique.fr"
     account_id = _create_account(username)
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
 
     def fail_before_commit(*_args, **_kwargs) -> None:
         raise RuntimeError("synthetic finalization rollback")
 
-    monkeypatch.setattr(imt_login_service, "record_event", fail_before_commit)
+    monkeypatch.setattr(auth_router, "record_event", fail_before_commit)
     with TestClient(
         app,
         base_url="https://postgres.test",
@@ -589,7 +591,7 @@ def test_failure_after_session_flush_rolls_back_event_session_and_cookie(
     assert response.status_code == 500
     assert "set-cookie" not in response.headers
     assert _count(WebSession, account_id) == 0
-    assert _count(PassServiceSession, account_id) == 0
+    assert _count(PassServiceSession, account_id) == 1
     assert _login_event_count(account_id) == 0
     with SessionLocal() as db:
         account = db.get(Account, account_id)
@@ -597,7 +599,7 @@ def test_failure_after_session_flush_rolls_back_event_session_and_cookie(
         assert account.last_login_at is None
 
 
-def test_service_session_and_event_share_the_fresh_final_transaction(
+def test_service_session_is_committed_before_the_ticket_issues_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     username = "atomic-final-transaction@imt-atlantique.fr"
@@ -605,7 +607,7 @@ def test_service_session_and_event_share_the_fresh_final_transaction(
     store_called = Event()
     event_called = Event()
     original_store = imt_login_service.store_service_session_if_reusable
-    original_event = imt_login_service.record_event
+    original_event = auth_router.record_event
 
     def tracked_store(db: Session, *args, **kwargs):  # noqa: ANN002,ANN003,ANN202
         assert db.in_transaction()
@@ -615,12 +617,13 @@ def test_service_session_and_event_share_the_fresh_final_transaction(
     def tracked_event(db: Session, *args, **kwargs):  # noqa: ANN002,ANN003,ANN202
         assert db.in_transaction()
         assert store_called.is_set()
+        assert _count(PassServiceSession, account_id) == 1
         event_called.set()
         return original_event(db, *args, **kwargs)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
     monkeypatch.setattr(imt_login_service, "store_service_session_if_reusable", tracked_store)
-    monkeypatch.setattr(imt_login_service, "record_event", tracked_event)
+    monkeypatch.setattr(auth_router, "record_event", tracked_event)
     with TestClient(app, base_url="https://postgres.test") as client:
         response = _login(client, username)
 
@@ -650,7 +653,7 @@ def test_session_cookie_is_set_only_after_database_commit(
         cookie_set.set()
         original_set_session_cookies(*args, **kwargs)
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
     with TestClient(app, base_url="https://postgres.test") as client:
         monkeypatch.setattr(Session, "commit", tracked_commit)
         monkeypatch.setattr(auth_router, "set_session_cookies", tracked_set_session_cookies)
@@ -683,7 +686,7 @@ def test_fresh_locked_read_replaces_an_identity_map_value(
         stale_db.rollback()
 
 
-def test_account_row_lock_orders_login_commit_before_concurrent_disable(
+def test_disable_after_worker_commit_blocks_ticket_redemption(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     username = "atomic-lock-order@imt-atlantique.fr"
@@ -707,23 +710,28 @@ def test_account_row_lock_orders_login_commit_before_concurrent_disable(
             db.commit()
         disable_committed.set()
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", _successful_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", _successful_gateway)
     monkeypatch.setattr(imt_login_service, "store_service_session_if_reusable", paused_session_store)
     with (
         TestClient(app, base_url="https://postgres.test") as client,
         ThreadPoolExecutor(max_workers=2) as executor,
     ):
-        login = executor.submit(_login, client, username)
+        accepted = client.post(
+            "/api/v1/auth/login/imt", json={"username": username, "password": "synthetic-password"}
+        )
+        assert accepted.status_code == 202
+        login = executor.submit(process_one, "imt_login", sync_runtime=TEST_RUNTIME)
         assert finalizer_holds_account.wait(timeout=10)
         disable = executor.submit(disable_account)
         try:
             assert not disable_committed.wait(timeout=0.25)
         finally:
             release_finalizer.set()
-        response = login.result(timeout=10)
+        assert login.result(timeout=10)
         disable.result(timeout=10)
+        response = client.post("/api/v1/auth/login/imt/result", json={"ticket": accepted.json()["ticket"]})
 
-    assert response.status_code == 200
+    assert response.status_code == 401
     assert disable_committed.is_set()
     assert _count(WebSession, account_id) == 0
     with SessionLocal() as db:
@@ -779,7 +787,7 @@ def test_three_slow_cas_calls_release_a_single_connection_pool_and_identity_maps
             operation_id=f"synthetic-pool-{call_number}",
         )
 
-    monkeypatch.setattr("app.routers.auth.perform_login_operation", slow_gateway)
+    monkeypatch.setattr("app.services.imt_login_jobs.perform_login_operation", slow_gateway)
     app.dependency_overrides[get_db] = small_pool_db
     try:
         with (

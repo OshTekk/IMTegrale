@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, timedelta
 from math import ceil
 
@@ -11,9 +12,9 @@ from sqlalchemy.orm import Session
 from app.api_models import SettingsResponse, TelegramTestResponse
 from app.config import Settings
 from app.config import get_settings as get_runtime_settings
-from app.database import get_db, utcnow
+from app.database import SessionLocal, get_db, utcnow
 from app.imt_sync_credential_contract import ImtSyncCredentialRevocationReason
-from app.models import Account, PasskeyCredential
+from app.models import Account, NotificationOutbox, PasskeyCredential, new_id
 from app.schemas import (
     AccountUpdate,
     AutoSyncUpdate,
@@ -26,14 +27,12 @@ from app.schemas import (
 from app.security import (
     AuthContext,
     cipher_for,
-    client_identity,
     get_auth_context,
     is_primary_owner,
     require_owner_action,
     require_primary_owner,
     require_primary_owner_action,
 )
-from app.services.auth_protection import AuthProtectionRejected
 from app.services.autonomous_sync_availability import (
     AutonomousRuntimeStatus,
     autonomous_runtime_status,
@@ -41,7 +40,7 @@ from app.services.autonomous_sync_availability import (
     autonomous_sync_rollout_allows,
 )
 from app.services.events import record_event
-from app.services.imt import ImtAuthenticationError, ImtFetchError
+from app.services.imt_login_jobs import install_enrollment_session, verify_existing_portal_login
 from app.services.imt_sync_credential_crypto import (
     ImtSyncCredentialEncryptionUnavailable,
     ImtSyncCredentialSealer,
@@ -53,21 +52,15 @@ from app.services.imt_sync_credentials import (
 )
 from app.services.login_rate_limits import check_login_limits
 from app.services.pass_gateway import (
-    PassAccessRejected,
-    attach_operation_account,
     pass_status_view,
-    perform_login_operation,
 )
-from app.services.pass_session_crypto import PassSessionSealer
 from app.services.pass_sessions import (
     PassSessionStorageUnavailable,
     active_service_session_exists,
     purge_account_service_sessions,
     service_session_view,
-    service_snapshot_is_reusable,
-    store_service_session_if_reusable,
 )
-from app.services.sync import apply_pass_profile
+from app.services.sync_control import ensure_utc
 from app.services.sync_preferences import (
     AutonomousSyncTemporarilyUnavailable,
     AutonomousSyncUnavailable,
@@ -76,7 +69,6 @@ from app.services.sync_preferences import (
     set_sync_mode,
 )
 from app.services.sync_schedule import auto_sync_view
-from app.services.telegram import TelegramError, send_telegram
 from app.sync_modes import SyncMode
 
 router = APIRouter(prefix="/api/v1/settings", tags=["settings"])
@@ -449,19 +441,6 @@ def _credential_sealer(request: Request) -> ImtSyncCredentialSealer:
     return sealer
 
 
-def _pass_session_sealer(request: Request) -> PassSessionSealer:
-    sealer = getattr(request.app.state, "pass_session_sealer", None)
-    if not isinstance(sealer, PassSessionSealer):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "PASS_SESSION_ENCRYPTION_UNAVAILABLE",
-                "message": "La session technique ne peut pas être protégée.",
-            },
-        )
-    return sealer
-
-
 @router.post("/sync-credential/enroll", response_model=SettingsResponse)
 async def enroll_sync_credential(
     payload: SyncCredentialEnrollRequest,
@@ -495,133 +474,53 @@ async def enroll_sync_credential(
             },
         )
     credential_sealer = _credential_sealer(request)
-    pass_session_sealer = _pass_session_sealer(request)
-    limiter = check_login_limits(
-        request,
-        kind="sync-credential-enroll",
-        settings=settings,
-    )
+    limiter = check_login_limits(request, kind="sync-credential-enroll", settings=settings)
     account_id = auth.account.id
     expected_login = auth.account.imt_username
+    expected_generation = auth.account.access_generation
     password = payload.password.get_secret_value()
     try:
-        try:
-            gateway = await run_in_threadpool(
-                perform_login_operation,
-                username=expected_login,
-                password=password,
-                account_id=account_id,
-                raw_client_identity=client_identity(request, settings),
-                initial_import=False,
-                operation_kind="sync-credential-enroll",
-            )
-        except AuthProtectionRejected as exc:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=exc.detail(),
-                headers={"Retry-After": str(exc.retry_after_seconds)},
-            ) from exc
-        except PassAccessRejected as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.detail(),
-                headers={"Retry-After": str(exc.retry_after_seconds)},
-            ) from exc
-        except ImtAuthenticationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail={
-                    "code": "SYNC_CREDENTIAL_VERIFICATION_FAILED",
-                    "message": "Le mot de passe IMT n'a pas pu être vérifié.",
-                },
-            ) from exc
-        except ImtFetchError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={
-                    "code": "SYNC_CREDENTIAL_VERIFICATION_UNAVAILABLE",
-                    "message": "La vérification IMT est temporairement indisponible.",
-                },
-            ) from exc
-
-        if not service_snapshot_is_reusable(gateway.session_snapshot):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={
-                    "code": "SYNC_CREDENTIAL_VERIFICATION_INCOMPLETE",
-                    "message": "La vérification n'a pas produit de session réutilisable.",
-                },
-            )
-
-        try:
-            locked_account, _credential = enroll_verified_credential(
-                db,
-                account_id=account_id,
-                expected_login=expected_login,
-                verified_password=password,
-                consent_version=payload.consent_version,
-                sealer=credential_sealer,
-                actor=auth.actor,
-            )
-            apply_pass_profile(locked_account, gateway.profile)
-            locked_account.student_status_verified_at = utcnow()
-            stored_session = store_service_session_if_reusable(
-                db,
-                locked_account,
-                gateway.session_snapshot,
-                sealer=pass_session_sealer,
-                hub_attempted=gateway.hub_attempted,
-                hub_succeeded=gateway.hub_succeeded,
-            )
-            if stored_session is None:
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail={
-                        "code": "SYNC_CREDENTIAL_VERIFICATION_INCOMPLETE",
-                        "message": "La vérification n'a pas produit de session réutilisable.",
-                    },
-                )
-            record_event(
-                db,
-                account_id=locked_account.id,
-                kind="pass_session:renewed",
-                actor=auth.actor,
-            )
-            db.commit()
-        except ImtSyncCredentialEncryptionUnavailable as exc:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={
-                    "code": "SYNC_CREDENTIAL_ENCRYPTION_UNAVAILABLE",
-                    "message": "Le mot de passe ne peut pas être protégé pour le moment.",
-                },
-            ) from exc
-        except PassSessionStorageUnavailable as exc:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={"code": exc.code, "message": exc.message},
-            ) from exc
-        except HTTPException:
-            db.rollback()
-            raise
-        except (LookupError, PermissionError, RuntimeError) as exc:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "SYNC_CREDENTIAL_ACCOUNT_CHANGED",
-                    "message": "Le compte a changé pendant la vérification.",
-                },
-            ) from exc
-        except Exception:
-            db.rollback()
-            raise
+        verified = await verify_existing_portal_login(
+            db, request=request, settings=settings, auth=auth, password=password,
+            operation="sync-credential-enroll",
+        )
+        locked_account, _credential = enroll_verified_credential(
+            db,
+            account_id=account_id,
+            expected_login=expected_login,
+            verified_password=password,
+            consent_version=payload.consent_version,
+            sealer=credential_sealer,
+            actor=auth.actor,
+        )
+        if locked_account.access_generation != expected_generation:
+            raise RuntimeError("ACCESS_GENERATION_CHANGED")
+        install_enrollment_session(db, locked_account, verified["enrollment"])
+        record_event(db, account_id=account_id, kind="pass_session:renewed", actor=auth.actor)
+        db.commit()
+    except ImtSyncCredentialEncryptionUnavailable as exc:
+        db.rollback()
+        raise HTTPException(
+            503,
+            {
+                "code": "SYNC_CREDENTIAL_ENCRYPTION_UNAVAILABLE",
+                "message": "Le mot de passe ne peut pas être protégé pour le moment.",
+            },
+        ) from exc
+    except PassSessionStorageUnavailable as exc:
+        db.rollback()
+        raise HTTPException(503, {"code": exc.code, "message": exc.message}) from exc
+    except (LookupError, PermissionError, RuntimeError) as exc:
+        db.rollback()
+        raise HTTPException(
+            409,
+            {
+                "code": "SYNC_CREDENTIAL_ACCOUNT_CHANGED",
+                "message": "Le compte a changé pendant la vérification.",
+            },
+        ) from exc
     finally:
         del password
-
-    attach_operation_account(gateway.operation_id, account_id)
     limiter.reset_after_success()
     return settings_view(auth, db, request=request, settings=settings)
 
@@ -769,7 +668,12 @@ async def test_telegram(
     auth: AuthContext = Depends(require_owner_action),
     db: Session = Depends(get_db),
 ) -> dict:
-    account = auth.account
+    account = db.scalar(
+        select(Account).where(Account.id == auth.account.id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if account is None or account.is_disabled or account.access_generation != auth.session.access_generation:
+        raise HTTPException(401, "Session expirée")
     if not account.encrypted_telegram_token or not account.encrypted_telegram_chat_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Telegram n'est pas configuré")
     now = utcnow()
@@ -792,35 +696,48 @@ async def test_telegram(
         kind="telegram:test_requested",
         actor=auth.actor,
     )
+    message_id = new_id()
+    deadline = now + TELEGRAM_TEST_COOLDOWN
+    db.add(NotificationOutbox(
+        id=message_id,
+        account_id=account.id,
+        kind="telegram_test",
+        idempotency_key=message_id,
+        payload={"deadline": deadline.timestamp()},
+        max_attempts=1,
+    ))
     db.commit()
-
-    cipher = cipher_for()
-    token = cipher.decrypt(account.encrypted_telegram_token, context=f"telegram-token:{account.id}")
-    chat_id = cipher.decrypt(account.encrypted_telegram_chat_id, context=f"telegram-chat:{account.id}")
-    try:
-        await run_in_threadpool(
-            send_telegram,
-            token,
-            chat_id,
-            "✅ <b>IMTégrale</b>\nLes notifications sont correctement configurées.",
-        )
-    except TelegramError as exc:
-        account.telegram_last_test_status = "failed"
+    result = None
+    while utcnow() < deadline:
+        result = await run_in_threadpool(_telegram_test_status, message_id)
+        if result not in {"pending", "sending"}:
+            break
+        await asyncio.sleep(0.25)
+    succeeded = result == "delivered"
+    account = db.scalar(
+        select(Account).where(Account.id == auth.account.id).with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        account is not None
+        and account.telegram_last_test_at
+        and ensure_utc(account.telegram_last_test_at) == now
+    ):
+        account.telegram_last_test_status = "success" if succeeded else "failed"
         record_event(
             db,
             account_id=account.id,
-            kind="telegram:test_failed",
+            kind="telegram:test_succeeded" if succeeded else "telegram:test_failed",
             actor=auth.actor,
-            payload={"code": "TELEGRAM_DELIVERY_FAILED"},
+            payload=None if succeeded else {"code": "TELEGRAM_DELIVERY_FAILED"},
         )
-        db.commit()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-    account.telegram_last_test_status = "success"
-    record_event(
-        db,
-        account_id=account.id,
-        kind="telegram:test_succeeded",
-        actor=auth.actor,
-    )
     db.commit()
-    return {"ok": True, "sent_at": account.telegram_last_test_at}
+    if not succeeded:
+        raise HTTPException(502, "Le test Telegram a échoué.")
+    return {"ok": True, "sent_at": now}
+
+
+def _telegram_test_status(message_id: str) -> str | None:
+    with SessionLocal() as db:
+        message = db.get(NotificationOutbox, message_id)
+        return message.status if message else None

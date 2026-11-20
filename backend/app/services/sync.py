@@ -8,7 +8,7 @@ import os
 import re
 import stat
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select, update
@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.database import SessionLocal, utcnow
 from app.limits import MAX_ARCHIVED_PASS_NOTES_PER_ACCOUNT, MAX_UE_SETTINGS_PER_ACCOUNT
 from app.models import Account, Note, SyncRequest, UeSetting
+from app.services.academic_import import record_academic_import
 from app.services.autonomous_sync_credentials import AutonomousSyncCredentialError
 from app.services.autonomous_sync_schedule import (
     reconcile_autonomous_schedule_state,
@@ -31,6 +32,7 @@ from app.services.imt import (
     MAX_NOTE_LABEL_LENGTH,
     MAX_PASS_ENTRIES,
     MAX_UE_CODE_LENGTH,
+    CompetencyDiagnostics,
     CompetencyUe,
     ImtAuthenticationError,
     ImtFetchError,
@@ -43,6 +45,7 @@ from app.services.leaderboard import (
     apply_detected_campus,
     apply_official_identity,
     normalize_detected_campus,
+    preserve_legacy_publication,
     reconcile_participating_leaderboard_basis,
 )
 from app.services.pass_gateway import PassAccessRejected, perform_sync_operation
@@ -191,8 +194,10 @@ def apply_pass_entries(
     account: Account,
     entries: list[PassEntry],
     *,
-    actor: str = "system",
+    actor: str | None = "system",
     initial_import: bool = False,
+    observed_at: datetime | None = None,
+    archive_missing: bool = True,
 ) -> dict:
     validate_pass_entries(entries)
     incoming_ue_codes = {ue_code(entry.ue_code) for entry in entries}
@@ -227,6 +232,8 @@ def apply_pass_entries(
                 raw_score=score,
                 raw_coefficient=coefficient,
                 raw_is_resit=entry.is_resit,
+                detected_at=observed_at,
+                updated_at=observed_at,
             )
             db.add(note)
             inserted.append(note)
@@ -255,24 +262,26 @@ def apply_pass_entries(
                 note.raw_coefficient = coefficient
                 note.raw_is_resit = entry.is_resit
                 note.archived = False
-                note.updated_at = utcnow()
+                note.updated_at = observed_at or utcnow()
                 changed += 1
 
         if code not in known_ue_codes:
             db.add(UeSetting(account_id=account.id, code=code, year=ue_year(code)))
             known_ue_codes.add(code)
 
-    archive_filters = [
-        Note.account_id == account.id,
-        Note.source == "pass",
-        Note.archived.is_(False),
-    ]
-    if active_keys:
-        archive_filters.append(Note.source_key.not_in(active_keys))
-    archived_result = db.execute(
-        update(Note).where(*archive_filters).values(archived=True, updated_at=utcnow())
-    )
-    archived_count = max(0, archived_result.rowcount or 0)
+    archived_count = 0
+    if archive_missing:
+        archive_filters = [
+            Note.account_id == account.id,
+            Note.source == "pass",
+            Note.archived.is_(False),
+        ]
+        if active_keys:
+            archive_filters.append(Note.source_key.not_in(active_keys))
+        archived_result = db.execute(
+            update(Note).where(*archive_filters).values(archived=True, updated_at=observed_at or utcnow())
+        )
+        archived_count = max(0, archived_result.rowcount or 0)
 
     db.flush()
     stale_archived_ids = (
@@ -282,11 +291,11 @@ def apply_pass_entries(
             Note.source == "pass",
             Note.archived.is_(True),
         )
-        .order_by(Note.updated_at.desc(), Note.id.desc())
+        .order_by(Note.updated_at.desc(), Note.source_key.desc())
         .offset(MAX_ARCHIVED_PASS_NOTES_PER_ACCOUNT)
     )
     db.execute(delete(Note).where(Note.id.in_(stale_archived_ids)))
-    if not initial_import:
+    if actor is not None and not initial_import:
         for note in inserted:
             record_event(
                 db,
@@ -300,25 +309,26 @@ def apply_pass_entries(
                     "score": float(note.raw_score),
                 },
             )
-    record_event(
-        db,
-        account_id=account.id,
-        kind="sync:completed",
-        actor=actor,
-        payload={
-            "total": len(active_keys),
-            "inserted": len(inserted),
-            "updated": changed,
-            "archived": archived_count,
-        },
-    )
-    account.last_sync_at = utcnow()
+    if actor is not None:
+        record_event(
+            db,
+            account_id=account.id,
+            kind="sync:completed",
+            actor=actor,
+            payload={
+                "total": len(active_keys),
+                "inserted": len(inserted),
+                "updated": changed,
+                "archived": archived_count,
+            },
+        )
+    account.last_sync_at = observed_at or utcnow()
     account.last_successful_sync_at = account.last_sync_at
     account.last_sync_status = "success"
     account.last_sync_error = None
     has_changes = bool(inserted or changed or archived_count)
     if has_changes:
-        account.last_note_change_at = utcnow()
+        account.last_note_change_at = observed_at or utcnow()
     return {
         "total": len(active_keys),
         "inserted": inserted,
@@ -359,10 +369,13 @@ def apply_competency_ues(
     account: Account,
     entries: list[CompetencyUe] | None,
     *,
-    actor: str = "system",
+    actor: str | None = "system",
+    observed_at: datetime | None = None,
+    invalid_credits: int = 0,
+    unverified_codes: set[str] | None = None,
 ) -> dict[str, int]:
     if entries is None:
-        return {"total": 0, "updated": 0}
+        return {"total": 0, "updated": 0, "preserved": 0}
     if len(entries) > MAX_UE_SETTINGS_PER_ACCOUNT:
         raise ImtFetchError("COMPETENCES a fourni trop d'UE distinctes")
 
@@ -374,8 +387,14 @@ def apply_competency_ues(
     if len(by_code.keys() | incoming_codes) > MAX_UE_SETTINGS_PER_ACCOUNT:
         raise ImtFetchError("La limite d'UE du compte serait dépassée")
 
-    now = utcnow()
+    now = observed_at or utcnow()
     updated = 0
+    accepted = 0
+    preserved = sum(
+        setting.metadata_source == "competences" and code not in incoming_codes
+        for code, setting in by_code.items()
+    )
+    accepted_settings = []
     for entry in entries:
         code = ue_code(entry.ue_code)
         title = clean_text(entry.title)
@@ -410,12 +429,23 @@ def apply_competency_ues(
             raise ImtFetchError("COMPETENCES a fourni un grade invalide")
 
         setting = by_code.get(code)
+        if setting is not None and setting.metadata_source == "competences" and (
+            (setting.official_code and setting.official_code != entry.official_code)
+            or (setting.semester is not None and entry.semester is None)
+            or (setting.official_grade is not None and entry.grade is None)
+            or (setting.earned_credits_ects is not None and earned_credits is None)
+        ):
+            preserved += 1
+            if unverified_codes is not None:
+                unverified_codes.add(code)
+            continue
         if setting is None:
             setting = UeSetting(account_id=account.id, code=code, year=ue_year(code))
             db.add(setting)
             by_code[code] = setting
         changed = any(
             (
+                setting.metadata_source != "competences",
                 setting.title != title,
                 setting.credits_ects != credits,
                 setting.earned_credits_ects != earned_credits,
@@ -433,21 +463,81 @@ def apply_competency_ues(
         setting.official_code = entry.official_code
         setting.official_grade = entry.grade
         setting.metadata_source = "competences"
-        setting.metadata_refreshed_at = now
-        setting.updated_at = now
+        accepted_settings.append((setting, changed))
         updated += int(changed)
+        accepted += 1
 
-    account.ue_metadata_refreshed_at = now
-    account.ue_metadata_refresh_requested_at = None
-    if entries:
+    partial = bool(invalid_credits or preserved)
+    for setting, changed in accepted_settings:
+        if changed or not partial or setting.metadata_refreshed_at is None:
+            setting.metadata_refreshed_at = now
+            setting.updated_at = now
+    if accepted and not partial:
+        account.ue_metadata_refreshed_at = now
+        account.ue_metadata_refresh_requested_at = None
+    if accepted and actor is not None:
         record_event(
             db,
             account_id=account.id,
             kind="ue:metadata_refreshed",
             actor=actor,
-            payload={"total": len(entries), "updated": updated, "source": "competences"},
+            payload={"total": accepted, "updated": updated, "source": "competences", "partial": partial},
         )
-    return {"total": len(entries), "updated": updated}
+    return {
+        "total": accepted,
+        "updated": updated,
+        "preserved": preserved,
+    }
+
+
+def apply_competency_import(
+    db: Session,
+    account: Account,
+    entries: list[CompetencyUe] | None,
+    stats: CompetencyDiagnostics,
+    *,
+    hub_attempted: bool,
+    actor: str | None,
+    observed_at: datetime | None = None,
+) -> tuple[dict[str, int], str]:
+    unverified_codes = set(stats.unverified_codes)
+    competency_result = {"total": 0, "updated": 0, "preserved": 0}
+    competency_state = "cached"
+    if entries is None:
+        if hub_attempted:
+            competency_state = "failed"
+    else:
+        try:
+            with db.begin_nested():
+                competency_result = apply_competency_ues(
+                    db,
+                    account,
+                    entries,
+                    actor=actor,
+                    observed_at=observed_at,
+                    invalid_credits=stats.invalid_credits,
+                    unverified_codes=unverified_codes,
+                )
+        except ImtFetchError:
+            competency_state = "rejected"
+        else:
+            if stats.invalid_credits or competency_result["preserved"]:
+                competency_state = "partial"
+            elif competency_result["total"]:
+                competency_state = "fresh"
+            else:
+                competency_state = "empty"
+    if unverified_codes:
+        # Keep the dashboard's last known values. A disputed row cannot
+        # certify ranking credits until COMPETENCES accepts it again.
+        for setting in db.scalars(select(UeSetting).where(
+            UeSetting.account_id == account.id,
+            UeSetting.code.in_(unverified_codes),
+            UeSetting.metadata_source == "competences",
+            UeSetting.metadata_refreshed_at.is_not(None),
+        )):
+            setting.metadata_refreshed_at = None
+    return competency_result, competency_state
 
 
 def _sync_error(exc: Exception) -> tuple[str, str]:
@@ -661,7 +751,10 @@ def execute_sync_request(
                     "Actualisation automatique non autorisée ou non échue"
                 )
 
+            authority_locked = False
+
             def lock_domain_authority() -> None:
+                nonlocal authority_locked
                 current_account, current_request = _lock_sync_rows(db, account_id, request_id, claim)
                 if (
                     current_account is None or current_request is None
@@ -669,6 +762,7 @@ def execute_sync_request(
                     or current_account.sync_active_request_id != request_id
                 ):
                     raise JobClaimLost("Sync domain authority changed")
+                authority_locked = True
 
             gateway = perform_sync_operation(
                 db=db,
@@ -681,20 +775,28 @@ def execute_sync_request(
                 sync_request_id=request.id,
                 lock_domain_authority=lock_domain_authority,
             )
+            if not authority_locked:
+                lock_domain_authority()
             if account.is_disabled:
                 raise PermissionError("Compte désactivé")
+            preserve_legacy_publication(db, account)
             result = apply_pass_entries(db, account, gateway.entries, actor=request.actor)
             apply_pass_profile(account, gateway.profile)
-            competency_result = apply_competency_ues(
-                db,
-                account,
-                gateway.competency_ues,
-                actor=request.actor,
+            stats = gateway.competency_diagnostics or CompetencyDiagnostics()
+            competency_result, competency_state = apply_competency_import(
+                db, account, gateway.competency_ues, stats,
+                hub_attempted=gateway.hub_attempted, actor=request.actor,
             )
-            leaderboard_basis_result = (
-                reconcile_participating_leaderboard_basis(db, account)
-                if gateway.competency_ues is not None
-                else "unchanged"
+            import_id = record_academic_import(
+                db,
+                account_id=account.id,
+                recorded_at=account.last_successful_sync_at,
+                sync_request_id=request.id,
+                competences_status=competency_state,
+                imported_codes={ue_code(entry.ue_code) for entry in gateway.competency_ues or []},
+            )
+            leaderboard_basis_result = reconcile_participating_leaderboard_basis(
+                db, account, import_id=import_id,
             )
             if leaderboard_basis_result != "unchanged":
                 record_event(
@@ -711,8 +813,6 @@ def execute_sync_request(
             )
             if result["changed"]:
                 emit_cohort_pulse(db, account)
-            if account.leaderboard_profile is not None:
-                account.leaderboard_profile.refresh_recommended_at = None
             account.auto_sync_paused_reason = None
             account.auto_sync_paused_at = None
             if notify:
@@ -728,6 +828,14 @@ def execute_sync_request(
                 "updated": result["updated"],
                 "archived": result["archived"],
                 "ue_metadata_updated": competency_result["updated"],
+                "competences": {
+                    "state": competency_state,
+                    "accepted": competency_result["total"],
+                    "preserved": competency_result["preserved"],
+                    "invalid_credits": stats.invalid_credits,
+                    "excluded_status": stats.excluded_status,
+                    "missing_semester": stats.missing_semester,
+                },
                 "leaderboard_basis": leaderboard_basis_result,
             }
             finalize_sync_request(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import html as html_lib
 import logging
 import math
@@ -8,14 +9,24 @@ import time
 import unicodedata
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+from http.cookies import CookieError, SimpleCookie
+from typing import Literal
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from uuid import uuid4
 
 import requests
 from bs4 import BeautifulSoup, SoupStrainer
+
+from app.config import get_settings
+from app.services.academic_archive import (
+    SOURCE_MEDIA,
+    AcademicArchiveError,
+    capture_academic_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +89,14 @@ class ImtFetchError(ImtError):
     pass
 
 
+class ImtAcademicCaptureError(ImtFetchError):
+    """An academic response did not pass the required capture boundary."""
+
+
+class ImtCompetencySessionRequired(ImtFetchError):
+    pass
+
+
 class ImtNetworkError(ImtFetchError):
     pass
 
@@ -87,6 +106,16 @@ class ImtUpstreamError(ImtFetchError):
         super().__init__("Le service IMT est temporairement indisponible")
         self.status_code = status_code
         self.retry_after_seconds = retry_after_seconds
+
+
+def _log_competency_error(message: str, error: Exception) -> None:
+    branch = "unknown"
+    trace = error.__traceback__
+    while trace is not None:
+        if trace.tb_frame.f_globals is globals():
+            branch = f"{trace.tb_frame.f_code.co_name}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    logger.warning("%s: %s branch=%s", message, type(error).__name__, branch)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +146,14 @@ class CompetencyUe:
     source_semester: str | None = None
     grade: str | None = None
     earned_credits_ects: float | None = None
+
+
+@dataclass(slots=True)
+class CompetencyDiagnostics:
+    excluded_status: int = 0
+    missing_semester: int = 0
+    invalid_credits: int = 0
+    unverified_codes: set[str] = field(default_factory=set)
 
 
 def _clean(value: str) -> str:
@@ -204,13 +241,16 @@ class ImtPassClient:
         self.session.trust_env = False
         self.session.headers.update({"User-Agent": USER_AGENT})
         self._operation_depth = 0
+        self._capture_operation_id = ""
         self._deadline = 0.0
         self._operation_bytes = 0
         self._request_count = 0
         self.last_profile: PassProfile | None = None
         self.last_competency_ues: list[CompetencyUe] | None = None
+        self.competency_diagnostics = CompetencyDiagnostics()
         self.last_competency_attempted = False
         self.last_competency_succeeded = False
+        self.last_competency_reauth_required = False
         self.authenticated = False
         self.include_profile_on_fetch = True
         self.include_competencies_on_fetch = True
@@ -223,6 +263,7 @@ class ImtPassClient:
     def _operation(self) -> Iterator[None]:
         root_operation = self._operation_depth == 0
         if root_operation:
+            self._capture_operation_id = uuid4().hex
             self._deadline = time.monotonic() + max(45, self.timeout_seconds * 3)
             self._operation_bytes = 0
             self._request_count = 0
@@ -661,7 +702,7 @@ class ImtPassClient:
             return self.fetch_entries_authenticated(
                 include_profile=include_profile,
                 include_competencies=include_competencies,
-                competency_credentials=(username, password) if include_competencies else None,
+                competency_credentials=(username, password),
             )
 
     def prime_competency_session(self, username: str, password: str) -> None:
@@ -672,6 +713,51 @@ class ImtPassClient:
             response = self._get(COMPETENCIES_HOME_URL)
             self._complete_hub_sso(response, (username, password))
             self.last_competency_succeeded = True
+
+    def _capture_academic_response(
+        self, response: requests.Response, expected_url: str, *, source: Literal["pass", "hub"],
+        secrets: tuple[str, ...] = (),
+    ) -> None:
+        settings = get_settings()
+        directory, recipient = settings.academic_archive_dir, settings.academic_archive_recipient
+        if directory is None and recipient is None:
+            return
+        media_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().casefold()
+        json_type = media_type.endswith("+json") and media_type.startswith("application/")
+        if (
+            directory is None or not recipient or response.status_code != 200 or response.url != expected_url
+            or (media_type != SOURCE_MEDIA[source] and not (source == "hub" and json_type))
+        ):
+            raise ImtAcademicCaptureError("Réponse ou configuration de capture académique non admissible")
+        try:
+            protected = SimpleCookie()
+            cookie_header = response.headers.get("Set-Cookie")
+            if cookie_header:
+                protected.load(cookie_header)
+            request_headers = response.request.headers if response.request is not None else {}
+            if request_cookie := request_headers.get("Cookie"):
+                request_cookies = SimpleCookie()
+                request_cookies.load(request_cookie)
+                secrets += tuple(
+                    cookie.value for cookie in request_cookies.values() if cookie.value
+                )
+            if authorization := request_headers.get("Authorization", "").strip():
+                secrets += (authorization, authorization.split()[-1])
+            secrets += tuple(cookie.value for cookie in self.session.cookies if cookie.value)
+            secrets += tuple(cookie.value for cookie in protected.values() if cookie.value)
+            secrets += tuple(
+                value for key, value in parse_qsl(urlsplit(expected_url).query)
+                if value and re.search(r"(?i)ticket|token|session|auth", key)
+            )
+            encoding = "utf-8"
+            if source == "pass":
+                encoding = codecs.lookup(response.encoding or response.apparent_encoding or "utf-8").name
+            capture_academic_response(
+                directory, recipient, source=source, operation_id=self._capture_operation_id,
+                body=response.content, encoding=encoding, secrets=secrets,
+            )
+        except (AcademicArchiveError, LookupError, CookieError):
+            raise ImtAcademicCaptureError("Capture académique requise indisponible") from None
 
     def fetch_entries_authenticated(
         self,
@@ -713,6 +799,10 @@ class ImtPassClient:
                 content_type = exported.headers.get("Content-Type", "text/html").lower()
                 if "text/html" not in content_type:
                     raise ImtFetchError("PASS a renvoyé un format d'export inattendu")
+                self._capture_academic_response(
+                    exported, export_url, source="pass",
+                    secrets=(competency_credentials[1],) if competency_credentials else (),
+                )
                 entries = parse_pass_export(exported.text)
             except ImtError:
                 raise
@@ -721,8 +811,10 @@ class ImtPassClient:
 
             self.last_profile = None
             self.last_competency_ues = None
+            self.competency_diagnostics = CompetencyDiagnostics()
             self.last_competency_attempted = include_competencies
             self.last_competency_succeeded = False
+            self.last_competency_reauth_required = False
             if include_profile:
                 try:
                     self.last_profile = self.fetch_profile_authenticated()
@@ -736,12 +828,11 @@ class ImtPassClient:
                         credentials=competency_credentials,
                     )
                     self.last_competency_succeeded = True
+                except ImtAcademicCaptureError:
+                    raise
                 except (ImtError, requests.RequestException) as exc:
-                    logger.warning(
-                        "COMPETENCES metadata could not be refreshed: %s: %s",
-                        type(exc).__name__,
-                        exc,
-                    )
+                    self.last_competency_reauth_required = isinstance(exc, ImtCompetencySessionRequired)
+                    _log_competency_error("COMPETENCES metadata could not be refreshed", exc)
             return entries
 
     def fetch_profile_authenticated(self) -> PassProfile:
@@ -775,7 +866,7 @@ class ImtPassClient:
         self._ensure_success(response)
         if _url_origin(response.url) != HUB_ORIGIN or self._contains_password_form(response.text):
             if credentials is None:
-                raise ImtFetchError("La session IMT n'a pas pu ouvrir COMPETENCES")
+                raise ImtCompetencySessionRequired("La session IMT n'a pas pu ouvrir COMPETENCES")
             response = self._complete_cas(response, *credentials)
             self._ensure_success(response)
         if _url_origin(response.url) != HUB_ORIGIN or self._contains_password_form(response.text):
@@ -915,6 +1006,7 @@ class ImtPassClient:
 
             authorization = f"Bearer {token}"
             api_headers = self._hub_api_headers(authorization=authorization)
+            parsed = False
             try:
                 user_response = self._get(
                     COMPETENCIES_USER_URL,
@@ -935,8 +1027,16 @@ class ImtPassClient:
                     allowed_origins={HUB_ORIGIN},
                     max_bytes=MAX_HUB_RESULTS_BYTES,
                 )
+                self._ensure_success(results_response)
+                self._capture_academic_response(
+                    results_response, results_url, source="hub",
+                    secrets=(token, xsrf_token or "", credentials[1] if credentials else ""),
+                )
                 results_payload = self._hub_json(results_response, label="les résultats d'UE")
-                entries = parse_competency_api_payload(results_payload)
+                entries = parse_competency_api_payload(
+                    results_payload, diagnostics=self.competency_diagnostics
+                )
+                parsed = True
             finally:
                 logout_headers = dict(api_headers)
                 logout_headers.update(
@@ -946,14 +1046,19 @@ class ImtPassClient:
                 )
                 if xsrf_token is not None:
                     logout_headers["X-XSRF-TOKEN"] = xsrf_token
-                logout_response = self._post(
-                    COMPETENCIES_LOGOUT_URL,
-                    data=(),
-                    headers=logout_headers,
-                    allowed_origins={HUB_ORIGIN},
-                    max_bytes=MAX_HUB_AUTH_BYTES,
-                )
-                self._ensure_success(logout_response)
+                try:
+                    logout_response = self._post(
+                        COMPETENCIES_LOGOUT_URL,
+                        data=(),
+                        headers=logout_headers,
+                        allowed_origins={HUB_ORIGIN},
+                        max_bytes=MAX_HUB_AUTH_BYTES,
+                    )
+                    self._ensure_success(logout_response)
+                except (ImtError, requests.RequestException) as exc:
+                    if parsed:
+                        raise
+                    _log_competency_error("COMPETENCES logout also failed", exc)
             return entries
 
 
@@ -1086,14 +1191,18 @@ def _competency_semester(value: object, title: str) -> tuple[str | None, str | N
     return from_title or from_source, source
 
 
-def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
+def parse_competency_api_payload(
+    payload: object, *, diagnostics: CompetencyDiagnostics | None = None
+) -> list[CompetencyUe]:
     rows = payload.get("data") if isinstance(payload, Mapping) else None
     if not isinstance(rows, list):
         raise ImtFetchError("COMPETENCES n'a pas fourni une liste d'UE valide")
     if len(rows) > MAX_COMPETENCY_UES:
         raise ImtFetchError("COMPETENCES a fourni trop d'UE")
 
+    stats = diagnostics if diagnostics is not None else CompetencyDiagnostics()
     entries: dict[str, CompetencyUe] = {}
+    rejected_codes: set[str] = set()
     for row in rows:
         if not isinstance(row, Mapping):
             raise ImtFetchError("COMPETENCES a fourni une UE mal formée")
@@ -1102,9 +1211,11 @@ def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
         if (
             not isinstance(status_value, str)
             or _fold(_clean(status_value)) not in OFFICIAL_RESULT_STATUSES
-            or semester_value is None
-            or not str(semester_value).strip()
         ):
+            stats.excluded_status += 1
+            continue
+        if semester_value is None or not str(semester_value).strip():
+            stats.missing_semester += 1
             continue
         title_value = row.get("nom")
         official_code_value = row.get("code")
@@ -1116,29 +1227,39 @@ def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
             raise ImtFetchError("COMPETENCES a fourni un intitulé d'UE invalide")
         if not official_code or len(official_code) > 80:
             raise ImtFetchError("COMPETENCES a fourni une référence d'UE invalide")
-        semester, source_semester = _competency_semester(semester_value, title)
         code = _competency_code(official_code)
+        try:
+            semester, source_semester = _competency_semester(semester_value, title)
+        except ImtFetchError:
+            stats.unverified_codes.add(code)
+            raise
 
         grade_value = row.get("grade_calcule")
         grade = _clean(str(grade_value)).upper() if grade_value is not None else None
         if grade is not None and _fold(grade) in {"", "-", "n/a", "non renseigne", "en cours"}:
             grade = None
         if grade is not None and grade not in OFFICIAL_GRADES:
+            stats.unverified_codes.add(code)
             raise ImtFetchError("COMPETENCES a fourni un grade invalide")
 
         credits = _decimal(row.get("credit_presente"))
         if credits is None or not math.isfinite(credits) or not 0 < credits <= 60:
-            raise ImtFetchError("COMPETENCES a fourni des crédits ECTS invalides")
+            stats.invalid_credits += 1
+            rejected_codes.add(code)
+            stats.unverified_codes.add(code)
+            continue
         earned_value = row.get("credit_calcule")
-        earned_credits = (
-            None
-            if earned_value is None or str(earned_value).strip() == ""
-            else _decimal(earned_value)
-        )
-        if earned_credits is not None and (
-            not math.isfinite(earned_credits) or not 0 <= earned_credits <= credits
+        earned_present = earned_value is not None and bool(str(earned_value).strip())
+        earned_credits = _decimal(earned_value) if earned_present else None
+        if earned_present and (
+            earned_credits is None
+            or not math.isfinite(earned_credits)
+            or not 0 <= earned_credits <= credits
         ):
-            raise ImtFetchError("COMPETENCES a fourni des crédits obtenus invalides")
+            stats.invalid_credits += 1
+            rejected_codes.add(code)
+            stats.unverified_codes.add(code)
+            continue
 
         entry = CompetencyUe(
             ue_code=code,
@@ -1152,11 +1273,18 @@ def parse_competency_api_payload(payload: object) -> list[CompetencyUe]:
         )
         previous = entries.get(code)
         if previous is not None and previous != entry:
+            stats.unverified_codes.add(code)
             raise ImtFetchError("COMPETENCES a fourni deux définitions contradictoires d'une UE")
         entries[code] = entry
 
-    logger.info("COMPETENCES metadata parsed: %s UE", len(entries))
-    return list(entries.values())
+    accepted = [entry for code, entry in entries.items() if code not in rejected_codes]
+    if not accepted and rejected_codes:
+        raise ImtFetchError("COMPETENCES a fourni des crédits ECTS invalides")
+    logger.info(
+        "COMPETENCES metadata parsed: accepted=%d invalid_credits=%d excluded_status=%d missing_semester=%d",
+        len(accepted), stats.invalid_credits, stats.excluded_status, stats.missing_semester,
+    )
+    return accepted
 
 
 def _profile_field_value(

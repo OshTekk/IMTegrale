@@ -138,6 +138,8 @@ class Settings(BaseSettings):
     session_ttl_days: int = 30
     session_touch_minutes: int = 15
     max_request_bytes: int = 1_048_576
+    academic_archive_dir: Path | None = None
+    academic_archive_recipient: str | None = None
     imt_timeout_seconds: int = 30
     pass_operation_lease_seconds: int = Field(default=180, ge=60, le=600)
     pass_quiet_period_seconds: int = Field(default=60, ge=0, le=600)

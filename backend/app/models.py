@@ -29,6 +29,8 @@ from app.imt_sync_credential_contract import (
     valid_imt_sync_credential_key_id,
 )
 from app.model_helpers import new_id
+from app.models_academic import AcademicChange as AcademicChange
+from app.models_academic import AcademicImport as AcademicImport
 from app.models_operations import (
     DurableJob as DurableJob,
 )
@@ -1026,6 +1028,14 @@ class LeaderboardProfile(Base):
     verification_status: Mapped[str] = mapped_column(String(24), default="standard")
     score_ects_basis: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     score_basis_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_import_id: Mapped[str | None] = mapped_column(
+        ForeignKey("academic_imports.id", name="fk_leaderboard_published_import", ondelete="SET NULL"),
+        index=True,
+    )
+    published_score: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    published_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_segment: Mapped[str | None] = mapped_column(String(48))
+    published_score_blocked: Mapped[bool | None] = mapped_column(Boolean)
     refresh_recommended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     suspended_reason: Mapped[str | None] = mapped_column(String(240))

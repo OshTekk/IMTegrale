@@ -1,0 +1,14 @@
+{
+  "ues": {
+    "data": [
+      {"nom": "Systèmes", "semestre": "Semestre 2", "valide": "Validé", "code": "FIP-SIT130-BR-2026", "grade_calcule": "A", "credit_calcule": 4, "credit_presente": 4},
+      {"nom": "Gestion", "semestre": "Semestre 2", "valide": "Validé", "code": "FIP-MGP210-BR-2026", "grade_calcule": "B", "credit_calcule": 2, "credit_presente": 2}
+    ]
+  },
+  "blocs": {
+    "data": [{"code": "B-01", "nom": "Concevoir un système", "valide": "Validé"}]
+  },
+  "acquis": {
+    "data": [{"code": "A-01", "bloc": "B-01", "nom": "Argumenter un choix technique", "valide": "Acquis"}]
+  }
+}

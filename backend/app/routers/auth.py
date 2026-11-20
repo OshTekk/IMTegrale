@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.api_models import (
+    ApiErrorEnvelope,
     AuthenticatedSessionResponse,
+    ImtLoginAcceptedResponse,
+    ImtLoginResultResponse,
     OkResponse,
     PasskeyResponse,
     PassReconnectResponse,
@@ -18,8 +23,10 @@ from app.config import Settings, get_settings
 from app.database import get_db, utcnow
 from app.learning.access import learning_session_view
 from app.models import Account, PasskeyCredential, ShareToken, WebSession
+from app.models_operations import DurableJob
 from app.schemas import (
     ImtLoginRequest,
+    ImtLoginTicketRequest,
     PasskeyAuthenticationVerify,
     PasskeyRegistrationVerify,
     PassReconnectRequest,
@@ -29,7 +36,6 @@ from app.security import (
     AuthContext,
     cleanup_sessions,
     clear_session_cookies,
-    client_identity,
     create_web_session,
     ensure_utc,
     get_auth_context,
@@ -44,27 +50,22 @@ from app.security import (
     share_token_prefix,
     token_digest,
 )
-from app.services.auth_protection import AuthProtectionRejected
 from app.services.events import record_event
-from app.services.imt import ImtAuthenticationError, ImtFetchError
 from app.services.imt_login import (
     ImtLoginFinalizationRejected,
     capture_imt_login_authority,
-    finalize_imt_login,
-    lock_imt_login_account,
+)
+from app.services.imt_login_jobs import (
+    IMT_LOGIN_TTL_SECONDS,
+    login_failure,
+    queue_login,
+    require_login_key,
+    verify_existing_portal_login,
 )
 from app.services.login_rate_limits import _rate_key as _shared_rate_key
-from app.services.login_rate_limits import check_login_limits
-from app.services.pass_gateway import (
-    PassAccessRejected,
-    attach_operation_account,
-    perform_login_operation,
-)
-from app.services.pass_session_crypto import PassSessionSealer
+from app.services.login_rate_limits import check_login_limits, reset_password_login_limits
 from app.services.pass_sessions import (
-    PassSessionStorageUnavailable,
     service_session_view,
-    store_service_session_if_reusable,
 )
 from app.services.passkeys import (
     PasskeyError,
@@ -74,24 +75,10 @@ from app.services.passkeys import (
     register_passkey,
     registration_options,
 )
-from app.services.sync import apply_pass_profile
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 _rate_key = _shared_rate_key
 _GENERIC_IMT_LOGIN_ERROR = "Connexion IMT impossible avec ces informations."
-
-
-def _pass_session_sealer(request: Request) -> PassSessionSealer:
-    sealer = getattr(request.app.state, "pass_session_sealer", None)
-    if not isinstance(sealer, PassSessionSealer):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "PASS_SESSION_ENCRYPTION_UNAVAILABLE",
-                "message": "La session technique n'a pas pu être protégée.",
-            },
-        )
-    return sealer
 
 
 def _session_payload(
@@ -145,120 +132,130 @@ def session_status(
     return _session_payload(auth, db, settings, request)
 
 
-@router.post("/login/imt", response_model=AuthenticatedSessionResponse)
-async def login_imt(
+def _login_ticket_cookie(digest: str, settings: Settings) -> str:
+    prefix = "__Host-" if settings.secure_cookies else ""
+    return f"{prefix}botnote_imt_{digest[:32]}"
+
+
+@router.post("/login/imt", status_code=202, response_model=ImtLoginAcceptedResponse)
+def login_imt(
     payload: ImtLoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    key = require_login_key(request)
+    if request.headers.get("origin", settings.public_origin) != settings.public_origin:
+        raise HTTPException(403, "Origine interdite.")
+    check_login_limits(request, kind="imt", settings=settings)
+    try:
+        authority = capture_imt_login_authority(
+            db, imt_username=payload.username, allow_signup=settings.allow_imt_signup
+        )
+    except ImtLoginFinalizationRejected as exc:
+        raise HTTPException(401, _GENERIC_IMT_LOGIN_ERROR) from exc
+
+    ticket = secrets.token_urlsafe(32)
+    browser_secret = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(ticket.encode("ascii")).hexdigest()
+    queue_login(
+        db,
+        request=request,
+        settings=settings,
+        key=key,
+        authority=authority,
+        password=payload.password,
+        digest=digest,
+        browser_digest=token_digest(browser_secret, settings),
+    )
+    response.headers["Cache-Control"] = "no-store"
+    response.set_cookie(
+        _login_ticket_cookie(digest, settings),
+        browser_secret,
+        max_age=IMT_LOGIN_TTL_SECONDS,
+        secure=settings.secure_cookies,
+        httponly=True,
+        samesite="strict",
+    )
+    return {"ticket": ticket, "expires_in": IMT_LOGIN_TTL_SECONDS}
+
+
+@router.post(
+    "/login/imt/result",
+    response_model=ImtLoginResultResponse,
+    responses={410: {"model": ApiErrorEnvelope, "description": "Demande expirée"}},
+)
+def redeem_imt_login(
+    payload: ImtLoginTicketRequest,
     request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    pass_session_sealer: PassSessionSealer = Depends(_pass_session_sealer),
 ) -> Response:
-    limiter = check_login_limits(request, kind="imt", settings=settings)
-    try:
-        authority = capture_imt_login_authority(
-            db,
-            imt_username=payload.username,
-            allow_signup=settings.allow_imt_signup,
-        )
-    except ImtLoginFinalizationRejected as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_GENERIC_IMT_LOGIN_ERROR,
-        ) from exc
+    headers = {"Cache-Control": "no-store"}
+    if request.headers.get("origin", settings.public_origin) != settings.public_origin:
+        raise HTTPException(403, "Origine interdite.", headers=headers)
+    digest = hashlib.sha256(payload.ticket.encode("ascii")).hexdigest()
+    cookie_name = _login_ticket_cookie(digest, settings)
+    browser_secret = request.cookies.get(cookie_name, "")
+    if not browser_secret:
+        raise HTTPException(404, "Demande introuvable.", headers=headers)
+    job = db.scalar(
+        select(DurableJob)
+        .where(DurableJob.kind == "imt_login", DurableJob.idempotency_key == digest)
+        .with_for_update()
+    )
+    if job is None or not matches_token_digest(job.payload["browser_digest"], browser_secret, settings):
+        raise HTTPException(404, "Demande introuvable.", headers=headers)
+    if utcnow().timestamp() >= job.payload["expires_at"]:
+        db.delete(job)
+        db.commit()
+        raise HTTPException(410, "La demande a expiré.", headers=headers)
+    if job.status in {"queued", "running"}:
+        return JSONResponse({"status": "pending"}, headers={**headers, "Retry-After": "1"})
 
-    try:
-        gateway = await run_in_threadpool(
-            perform_login_operation,
-            username=payload.username,
-            password=payload.password,
-            account_id=authority.account_id,
-            raw_client_identity=client_identity(request, settings),
-            initial_import=authority.initial_import,
-        )
-    except AuthProtectionRejected as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=exc.detail(),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from exc
-    except PassAccessRejected as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.detail(),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from exc
-    except ImtAuthenticationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_GENERIC_IMT_LOGIN_ERROR,
-        ) from exc
-    except ImtFetchError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="L'authentification IMT est indisponible pour le moment.",
-        ) from exc
+    if job.status == "dead_letter":
+        error_code = job.error_code or "IMT_LOGIN_WORKER_FAILED"
+        client_error = job.payload.get("client_error")
+        db.delete(job)
+        db.commit()
+        raise login_failure(error_code, client_error)
 
-    try:
-        if (
-            gateway.authenticated_username is None
-            or gateway.profile_fetched != (gateway.profile is not None)
-        ):
-            raise ImtLoginFinalizationRejected
-        locked_login = lock_imt_login_account(
-            db,
-            authority=authority,
-            authenticated_username=gateway.authenticated_username,
-            allow_signup=settings.allow_imt_signup,
-        )
-        finalized = finalize_imt_login(
-            db,
-            locked_login=locked_login,
-            entries=gateway.entries,
-            profile=gateway.profile,
-            competency_ues=gateway.competency_ues,
-            session_snapshot=gateway.session_snapshot,
-            pass_session_sealer=pass_session_sealer,
-            hub_attempted=gateway.hub_attempted,
-            hub_succeeded=gateway.hub_succeeded,
-            user_agent=request.headers.get("user-agent", ""),
-            settings=settings,
-        )
-    except ImtLoginFinalizationRejected as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_GENERIC_IMT_LOGIN_ERROR,
-        ) from exc
-    except PassSessionStorageUnavailable as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
-    except Exception:
-        db.rollback()
-        raise
-    attach_operation_account(gateway.operation_id, finalized.account.id)
-    limiter.reset_after_success()
+    account = db.scalar(select(Account).where(Account.id == job.payload["account_id"]).with_for_update())
+    if (
+        account is None
+        or account.is_disabled
+        or account.access_generation != job.payload["access_generation"]
+    ):
+        db.delete(job)
+        db.commit()
+        raise HTTPException(401, _GENERIC_IMT_LOGIN_ERROR, headers=headers)
 
-    session_payload = await run_in_threadpool(
-        _session_payload,
-        AuthContext(account=finalized.account, session=finalized.web_session),
+    web_session, session_token, csrf_token = create_web_session(
         db,
-        settings,
-        request,
+        account=account,
+        role="owner",
+        auth_method="imt",
+        user_agent=request.headers.get("user-agent", ""),
+        settings=settings,
+    )
+    account.last_login_at = utcnow()
+    record_event(db, account_id=account.id, kind="auth:login", actor="owner", payload={"method": "imt"})
+    if utcnow().timestamp() >= job.payload["expires_at"]:
+        raise HTTPException(410, "La demande a expiré.", headers=headers)
+    db.delete(job)
+    db.commit()
+    # The learning view deliberately releases its read transaction.
+    session_payload = _session_payload(
+        AuthContext(account=account, session=web_session), db, settings, request
     )
     response = JSONResponse(
-        AuthenticatedSessionResponse.model_validate(session_payload).model_dump(
-            mode="json",
-        )
+        AuthenticatedSessionResponse.model_validate(session_payload).model_dump(mode="json"),
+        headers=headers,
     )
-    set_session_cookies(
-        response,
-        finalized.session_token,
-        finalized.csrf_token,
-        settings,
-    )
+    set_session_cookies(response, session_token, csrf_token, settings)
+    response.delete_cookie(cookie_name, secure=settings.secure_cookies, httponly=True, samesite="strict")
+    reset_password_login_limits(request, kind="imt", settings=settings)
     return response
 
 
@@ -269,66 +266,14 @@ async def reconnect_pass(
     auth: AuthContext = Depends(require_primary_owner_action),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
-    pass_session_sealer: PassSessionSealer = Depends(_pass_session_sealer),
 ) -> dict:
     limiter = check_login_limits(request, kind="pass-reconnect", settings=settings)
-    try:
-        gateway = await run_in_threadpool(
-            perform_login_operation,
-            username=auth.account.imt_username,
-            password=payload.password,
-            account_id=auth.account.id,
-            raw_client_identity=client_identity(request, settings),
-            initial_import=False,
-        )
-    except AuthProtectionRejected as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=exc.detail(),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from exc
-    except PassAccessRejected as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail=exc.detail(),
-            headers={"Retry-After": str(exc.retry_after_seconds)},
-        ) from exc
-    except ImtAuthenticationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Le mot de passe IMT n'a pas permis de renouveler la session.",
-        ) from exc
-    except ImtFetchError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="La reconnexion à PASS est indisponible pour le moment.",
-        ) from exc
-
-    apply_pass_profile(auth.account, gateway.profile)
-    auth.account.student_status_verified_at = utcnow()
-    try:
-        stored_session = store_service_session_if_reusable(
-            db,
-            auth.account,
-            gateway.session_snapshot,
-            sealer=pass_session_sealer,
-            hub_attempted=gateway.hub_attempted,
-            hub_succeeded=gateway.hub_succeeded,
-        )
-    except PassSessionStorageUnavailable as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={"code": exc.code, "message": exc.message},
-        ) from exc
-    if stored_session is None and auth.account.auto_sync_enabled:
-        auth.account.auto_sync_paused_reason = "reauth_required"
-        auth.account.auto_sync_paused_at = utcnow()
+    await verify_existing_portal_login(
+        db, request=request, settings=settings, auth=auth,
+        password=payload.password, operation="pass-reconnect",
+    )
     record_event(
-        db,
-        account_id=auth.account.id,
-        kind="pass_session:renewed",
-        actor=auth.actor,
+        db, account_id=auth.account.id, kind="pass_session:renewed", actor=auth.actor,
         payload={"beta": True},
     )
     db.commit()

@@ -903,6 +903,10 @@ export async function installFakeAppApi(
     if (url.pathname === "/api/v1/auth/login/imt" && request.method() === "POST") {
       recordCsrf(route, state);
       state.loginRequests.push(request.postDataJSON() as Record<string, unknown>);
+      await json(route, { ticket: "a".repeat(43), expires_in: 300 }, 202);
+      return;
+    }
+    if (url.pathname === "/api/v1/auth/login/imt/result" && request.method() === "POST") {
       if (state.loginError) {
         await json(
           route,

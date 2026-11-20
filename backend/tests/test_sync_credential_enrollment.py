@@ -99,6 +99,7 @@ def _gateway_result() -> GatewayResult:
         session_snapshot=_snapshot(),
         hub_attempted=True,
         hub_succeeded=False,
+        authenticated_username=SYNTHETIC_LOGIN,
     )
 
 
@@ -395,7 +396,7 @@ def test_flag_false_rejects_before_gateway_and_mutation(
         raise AssertionError("gateway must not run while enrollment is disabled")
 
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         forbidden_gateway,
     )
     response = client.post(
@@ -429,10 +430,10 @@ def test_primary_owner_can_enroll_replace_and_delete_without_changing_mode(
         assert kwargs["initial_import"] is False
         assert kwargs["operation_kind"] == "sync-credential-enroll"
         assert kwargs["password"] in {SYNTHETIC_PASSWORD, "replacement-secret"}
-        return _gateway_result()
+        return replace(_gateway_result(), authenticated_username=kwargs["username"])
 
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         fake_gateway,
     )
     with _enrollment_enabled(client) as private_key:
@@ -514,7 +515,7 @@ def test_bad_password_preserves_existing_credential_and_session(
     account_id = _install_session(client)
 
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):
@@ -539,7 +540,7 @@ def test_bad_password_preserves_existing_credential_and_session(
             raise ImtAuthenticationError("synthetic upstream detail")
 
         monkeypatch.setattr(
-            "app.routers.settings.perform_login_operation",
+            "app.services.imt_login_jobs.perform_login_operation",
             rejected,
         )
         response = client.post(
@@ -573,7 +574,7 @@ def test_incomplete_snapshot_creates_no_credential(
 ) -> None:
     account_id = _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: replace(
             _gateway_result(),
             session_snapshot='{"version":1,"cookies":[]}',
@@ -618,7 +619,7 @@ def test_account_is_rechecked_after_network_before_credential_commit(
         return _gateway_result()
 
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         fake_gateway,
     )
     with _enrollment_enabled(client):
@@ -649,7 +650,7 @@ def test_session_storage_failure_rolls_back_credential_replacement(
 
     account_id = _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):
@@ -675,7 +676,7 @@ def test_session_storage_failure_rolls_back_credential_replacement(
             original_session_id = original_session.id
 
         monkeypatch.setattr(
-            "app.routers.settings.store_service_session_if_reusable",
+            "app.routers.settings.install_enrollment_session",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(PassSessionStorageUnavailable()),
         )
         response = client.post(
@@ -705,7 +706,7 @@ def test_purge_is_idempotent_and_keeps_academic_and_web_data(
 ) -> None:
     account_id = _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):
@@ -793,7 +794,7 @@ def test_supported_mode_transitions_revoke_an_active_credential(
 ) -> None:
     account_id = _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):
@@ -930,7 +931,7 @@ def test_missing_credential_sealer_fails_before_gateway(
         raise AssertionError
 
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         forbidden_gateway,
     )
     with _enrollment_enabled(client):
@@ -951,7 +952,7 @@ def test_sealer_failure_rolls_back_existing_credential_and_session(
 ) -> None:
     account_id = _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):
@@ -995,7 +996,7 @@ def test_public_settings_state_contains_no_crypto_metadata(
 ) -> None:
     _install_session(client)
     monkeypatch.setattr(
-        "app.routers.settings.perform_login_operation",
+        "app.services.imt_login_jobs.perform_login_operation",
         lambda **_kwargs: _gateway_result(),
     )
     with _enrollment_enabled(client):

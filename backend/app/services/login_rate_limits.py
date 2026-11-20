@@ -22,6 +22,13 @@ def _rate_key(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def reset_password_login_limits(request: Request, *, kind: str, settings: Settings) -> None:
+    identity = client_identity(request, settings)
+    with _LOGIN_LIMITS_LOCK:
+        for bucket in (kind, "imt-password"):
+            login_rate_limiter.reset(_rate_key(f"{identity}|{bucket}"))
+
+
 @dataclass(frozen=True, slots=True)
 class LoginRateReservation:
     client_keys: tuple[str, ...]

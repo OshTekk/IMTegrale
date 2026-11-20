@@ -281,3 +281,12 @@ Ne pas downgrader la base et ne jamais réécrire une enveloppe HPKE en legacy.
 - Root dans le LXC peut toujours copier les clés avant leur retrait ; une
   suppression logique ne garantit pas l'effacement physique du support.
 - `autonomous` reste indisponible.
+
+Avec le schéma 0031, exécuter le script de provisionnement avec le rôle
+d’administration PostgreSQL après la migration. Il transfère la propriété du
+journal à `botnote-academic-maintenance` et accorde uniquement `SELECT` et
+`INSERT` à `botnote` et `botnote-sync`. Ces deux rôles doivent rester sans
+appartenance au rôle de maintenance. Vérifier ces droits avant d’ouvrir le
+service. Pour une rétrogradation du schéma après ce transfert, utiliser le rôle
+d’administration PostgreSQL. L’effacement complet d’un compte par le parcours
+administrateur audité efface aussi ses imports et leurs révisions en cascade.

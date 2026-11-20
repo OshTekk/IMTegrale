@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import BigInteger, cast, delete, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -39,8 +39,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-JobKind = Literal["sync", "calendar"]
-JOB_LEASES = {"sync": timedelta(minutes=15), "calendar": timedelta(minutes=5)}
+JobKind = Literal["sync", "calendar", "imt_login"]
+JOB_LEASES = {
+    "sync": timedelta(minutes=15), "calendar": timedelta(minutes=5), "imt_login": timedelta(minutes=5)
+}
 OUTBOX_LEASE = timedelta(minutes=2)
 SUCCEEDED_JOB_RETENTION = timedelta(days=7)
 DEAD_JOB_RETENTION = timedelta(days=90)
@@ -67,6 +69,7 @@ class OutboxClaim:
     worker_id: str
     attempts: int
     correlation_id: str
+    kind: str = "telegram_new_notes"
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,6 +376,8 @@ def _recover_expired_jobs(db: Session, kind: JobKind, now: datetime) -> None:
             job.status = "dead_letter"
             job.completed_at = now
             job.error_code = "JOB_LEASE_EXHAUSTED"
+            if job.kind == "imt_login":
+                job.payload = _terminal_login_payload(job.payload)
             if job.kind == "sync":
                 _dead_letter_sync_request(db, job, now)
         else:
@@ -420,12 +425,20 @@ def claim_job(kind: JobKind, *, now: datetime | None = None) -> JobClaim | None:
         return claim
 
 
+def _terminal_login_payload(payload: dict, client_error: dict | None = None) -> dict:
+    terminal = {name: payload[name] for name in ("browser_digest", "expires_at")}
+    if client_error is not None:
+        terminal["client_error"] = client_error
+    return terminal
+
+
 def finish_job(
     claim: JobClaim,
     *,
     success: bool,
     error_code: str | None = None,
     retryable: bool = False,
+    client_error: dict | None = None,
     now: datetime | None = None,
 ) -> bool:
     current = ensure_utc(now or utcnow())
@@ -449,6 +462,8 @@ def finish_job(
             job.status = "dead_letter"
             job.completed_at = current
             job.error_code = error_code or "JOB_FAILED"
+            if job.kind == "imt_login":
+                job.payload = _terminal_login_payload(job.payload, client_error)
             if job.kind == "sync":
                 _dead_letter_sync_request(db, job, current)
         db.commit()
@@ -519,6 +534,7 @@ def claim_outbox(*, now: datetime | None = None) -> OutboxClaim | None:
             worker_id=worker_id,
             attempts=message.attempts,
             correlation_id=message.correlation_id or new_correlation_id(),
+            kind=message.kind,
         )
         db.commit()
         return claim
@@ -671,6 +687,9 @@ def _process_calendar_job(claim: JobClaim) -> None:
 
 
 def _deliver_outbox(claim: OutboxClaim) -> None:
+    if claim.kind == "telegram_test":
+        _deliver_telegram_test(claim)
+        return
     note_ids = claim.payload.get("note_ids")
     if not isinstance(note_ids, list) or not all(isinstance(note_id, str) for note_id in note_ids):
         raise ValueError("Notification outbox payload is invalid")
@@ -723,8 +742,29 @@ def _deliver_outbox(claim: OutboxClaim) -> None:
     send_telegram(token, chat_id, message)
 
 
+def _deliver_telegram_test(claim: OutboxClaim) -> None:
+    from app.security import cipher_for
+
+    with SessionLocal() as db:
+        account = db.get(Account, claim.account_id)
+        if (
+            account is None
+            or account.is_disabled
+            or not account.encrypted_telegram_token
+            or not account.encrypted_telegram_chat_id
+            or claim.payload["deadline"] <= utcnow().timestamp()
+        ):
+            raise TelegramError("Test Telegram expiré ou indisponible")
+        cipher = cipher_for()
+        token = cipher.decrypt(account.encrypted_telegram_token, context=f"telegram-token:{account.id}")
+        chat_id = cipher.decrypt(account.encrypted_telegram_chat_id, context=f"telegram-chat:{account.id}")
+    send_telegram(
+        token, chat_id, "✅ <b>IMTégrale</b>\nLes notifications sont correctement configurées."
+    )
+
+
 def process_one(
-    kind: Literal["sync", "calendar", "outbox"],
+    kind: Literal["sync", "calendar", "outbox", "imt_login"],
     *,
     sync_runtime: SyncRuntimeContext | None = None,
 ) -> bool:
@@ -767,6 +807,11 @@ def process_one(
     if claim is None:
         return False
     with correlation_context(claim.correlation_id):
+        if kind == "imt_login":
+            from app.services.imt_login_jobs import process_imt_login_job
+
+            process_imt_login_job(claim, sync_runtime)
+            return True
         try:
             if kind == "sync":
                 if sync_runtime is None:
@@ -793,6 +838,20 @@ def process_one(
         else:
             finish_job(claim, success=True)
     return True
+
+
+def purge_expired_imt_login_jobs(*, now: datetime | None = None) -> None:
+    cutoff = int(ensure_utc(now or utcnow()).timestamp())
+    with SessionLocal() as db:
+        expired = db.scalars(
+            select(DurableJob).where(
+                DurableJob.kind == "imt_login",
+                cast(DurableJob.payload["expires_at"].as_string(), BigInteger) <= cutoff,
+            ).limit(100).with_for_update(skip_locked=True)
+        )
+        for job in expired:
+            db.delete(job)
+        db.commit()
 
 
 def cleanup_durable_state(*, now: datetime | None = None) -> dict[str, int]:

@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from tests.conftest import csrf_headers
+from tests.imt_test_client import ImtJourneyClient
 
 
 def identity_for(username: str) -> tuple[str, str]:
@@ -138,8 +139,8 @@ def test_campus_is_read_per_pass_account_and_filters_nantes(
     monkeypatch.setattr(ImtPassClient, "fetch_entries", campus_specific_notes)
     clients = {
         "rennes": client,
-        "brest": TestClient(client.app, base_url="https://testserver"),
-        "nantes": TestClient(client.app, base_url="https://testserver"),
+        "brest": ImtJourneyClient(client.app, base_url="https://testserver"),
+        "nantes": ImtJourneyClient(client.app, base_url="https://testserver"),
     }
 
     for campus, account_client in clients.items():
@@ -165,8 +166,8 @@ def test_leaderboard_is_strictly_segmented_by_program_and_promotion(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(ImtPassClient, "fetch_entries", promotion_specific_notes)
-    peer = TestClient(client.app, base_url="https://testserver")
-    future = TestClient(client.app, base_url="https://testserver")
+    peer = ImtJourneyClient(client.app, base_url="https://testserver")
+    future = ImtJourneyClient(client.app, base_url="https://testserver")
 
     owner_id = prepare_owner(client, "owner-2028@imt-atlantique.fr")
     peer_id = prepare_owner(peer, "peer-2028@imt-atlantique.fr")
@@ -227,7 +228,7 @@ def test_opt_in_wait_visibility_withdrawal_and_dense_ties(
     )
     assert owner_campus_change.status_code == 405
 
-    beta = TestClient(client.app, base_url="https://testserver")
+    beta = ImtJourneyClient(client.app, base_url="https://testserver")
     beta_id = prepare_owner(beta, "beta@imt-atlantique.fr")
     beta_joined = join(beta)
     assert beta_joined["state"] == "pending"
@@ -297,7 +298,7 @@ def test_opt_in_wait_visibility_withdrawal_and_dense_ties(
     assert erased.json()["profile"]["official_name"] == "Beta STUDENT"
     assert erased.json()["profile"]["campus"] == "rennes"
 
-    outsider = TestClient(client.app, base_url="https://testserver")
+    outsider = ImtJourneyClient(client.app, base_url="https://testserver")
     prepare_owner(outsider, "outsider@imt-atlantique.fr")
     outsider_view = outsider.get("/api/v1/leaderboard").json()
     assert outsider_view["state"] == "not_joined"
@@ -369,7 +370,7 @@ def test_leaderboard_segment_has_a_hard_participant_bound(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(ImtPassClient, "fetch_entries", leaderboard_notes)
-    second = TestClient(client.app, base_url="https://testserver")
+    second = ImtJourneyClient(client.app, base_url="https://testserver")
     try:
         first_id = prepare_owner(client, "capacity-first@imt-atlantique.fr")
         second_id = prepare_owner(second, "capacity-second@imt-atlantique.fr")
@@ -622,7 +623,7 @@ def test_stale_consent_is_neither_active_nor_published(
     monkeypatch,
 ) -> None:
     monkeypatch.setattr(ImtPassClient, "fetch_entries", leaderboard_notes)
-    victim = TestClient(client.app, base_url="https://testserver")
+    victim = ImtJourneyClient(client.app, base_url="https://testserver")
     victim_id = prepare_owner(victim, "victim@imt-atlantique.fr")
     viewer_id = prepare_owner(client, "viewer@imt-atlantique.fr")
     join(victim)
@@ -643,7 +644,7 @@ def test_stale_consent_is_neither_active_nor_published(
     assert [entry["official_name"] for entry in board["entries"]] == ["Viewer STUDENT"]
 
 
-def test_latest_official_metadata_generation_reconciles_or_withdraws_participation(
+def test_omitted_official_result_preserves_the_certified_leaderboard_generation(
     client: TestClient,
     monkeypatch,
 ) -> None:
@@ -666,17 +667,18 @@ def test_latest_official_metadata_generation_reconciles_or_withdraws_participati
         assert profile.score_ects_basis == {"SIT130": 6.0}
         assert ensure_utc(profile.score_basis_updated_at) == ensure_utc(account.ue_metadata_refreshed_at)
 
-        apply_competency_ues(
+        generation = account.ue_metadata_refreshed_at
+        result = apply_competency_ues(
             db,
             account,
             [CompetencyUe("OTHER100", "Autre UE", 3)],
         )
-        assert reconcile_participating_leaderboard_basis(db, account) == "withdrawn"
+        assert result["preserved"] == 1
+        assert account.ue_metadata_refreshed_at == generation
+        assert reconcile_participating_leaderboard_basis(db, account) == "unchanged"
         db.commit()
-        assert profile.is_participating is False
-        assert profile.rejoin_after is None
-        assert profile.consent_version is None
-        assert profile.score_ects_basis is None
+        assert profile.is_participating is True
+        assert profile.score_ects_basis == {"SIT130": 6.0}
 
 
 def test_join_requires_official_pass_identity(client: TestClient, monkeypatch) -> None:
