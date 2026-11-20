@@ -48,7 +48,7 @@ export function apiErrorDetails(payload: Record<string, unknown>, status: number
   };
 }
 
-// Protocol adapters choose when a 401 represents session expiry (login failures do not).
+// Protocol adapters select responses that invalidate the current session.
 export function apiResponseError(
   payload: unknown,
   status: number,
@@ -56,7 +56,7 @@ export function apiResponseError(
 ): ApiError {
   const detail = apiErrorDetails(isRecord(payload) ? payload : {}, status);
   if (typeof window !== "undefined") {
-    if (status === 401 && unauthorizedEvent) {
+    if (unauthorizedEvent) {
       window.dispatchEvent(new CustomEvent(unauthorizedEvent));
     }
     if (detail.code === "STUDENT_REVERIFICATION_REQUIRED") {
@@ -102,7 +102,7 @@ function downloadFilename(header: string | null): string {
 async function readFileResponse(response: Response): Promise<{ blob: Blob; filename: string }> {
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    throw apiResponseError(payload, response.status, "botnote:unauthorized");
+    throw apiResponseError(payload, response.status, response.status === 401 ? "botnote:unauthorized" : null);
   }
   return {
     blob: await response.blob(),

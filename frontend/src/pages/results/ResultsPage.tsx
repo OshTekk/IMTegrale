@@ -55,7 +55,7 @@ export function ResultsPage() {
       </div>
     );
   }
-  if (dashboard.isError || !dashboard.data) {
+  if (!dashboard.data) {
     return (
       <section className="error-panel results-error" role="alert">
         <TriangleAlert size={22} aria-hidden="true" />

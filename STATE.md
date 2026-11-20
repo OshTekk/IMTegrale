@@ -3,7 +3,8 @@
 ## État actuel et commits certifiés
 
 - Branche `codex/phase2-results`. Jalon Résultats et contrat OpenAPI `3a4dded` documenté dans [la qualification Résultats](docs/phase2-results/RESULTAT.md).
-- Jalon Phase 2 rang du propriétaire et note cible depuis `3a4dded`, reviewer PASS. 1 309 tests backend, 137 PostgreSQL, 206 Vitest et 20 scénarios Chromium PASS. Quatre captures dans [la qualification Classement](docs/phase2-leaderboard/RESULTAT.md).
+- Jalon Phase 2 rang du propriétaire et note cible `c5245c4`, reviewer PASS. 1 309 tests backend, 137 PostgreSQL, 206 Vitest et 20 scénarios Chromium PASS. Quatre captures dans [la qualification Classement](docs/phase2-leaderboard/RESULTAT.md).
+- Suite de la Phase 2 qualifiée localement depuis `c5245c4`, reviewer PASS. Installation Chromium autonome, réseau dégradé, SWR et purge inter-onglets à la déconnexion ou au refus d’accès. p95 à chaud 48,2 ms sur 30 clics, p95 à froid 392,8 ms sur cinq démarrages. Voir [le dossier PWA](docs/phase2-pwa/RESULTAT.md).
 - Branche de reprise `codex/w1-general-worker` issue de `8f20ba4`. Candidat 0032 `0b48fe6` intégré en `b1340f5` pour atteindre le runtime et le bandeau concernés. Aucun déploiement.
 - Historique détaillé et preuves des anciens essais consultables dans `537f904:STATE.md`. Lignée 0029 et reçu `d4c6ac0` séparés. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Aucun contrôle de production réalisé pendant cette reprise.
 - Phase 1.3 hors ligne, essai unique `537f904`. Migration 0029 → 0032, témoin, contrats SQL, restauration sur second cluster, web 0029 et rapprochement du premier envoi Telegram vérifiés.
@@ -14,6 +15,7 @@
 ## Pièges et invariants
 
 - Les DTO Résultats, le statut des sources et la fixture Playwright suivent les types générés. Le contrôle de régénération compare les octets depuis un répertoire temporaire. La date affichée par source est celle de la dernière publication.
+- Le service worker précache la coque publique et ses ressources compilées déclarées. Les données académiques restent en mémoire sous la clé du compte. Un changement de session purge les requêtes privées et vérifie la session avant de réafficher les vues authentifiées.
 - Le rang dense est établi après le filtre campus et avant le filtre TAF. Le schéma 0033 lie les UE privées de simulation au score publié par une empreinte. Les scores historiques sans empreinte gardent leur rang et attendent une publication vérifiée avant simulation. Le gain de places nécessite un classement de moyenne sans filtre TAF et un rang courant.
 - Le parseur couvre quatre évaluations ELP110 à 11,68 et le rattachement des sous-codes connus. Un export à pagination annoncée et incomplète échoue avec `PASS_REPORT_INCOMPLETE`. Les RAT1 SIT140/SIT150 conservent leur coefficient 1.
 - HTML4.0 demandé avec `rc:Section=0` et `rc:Toolbar=false`. L’équivalence côté PASS et les exports structurés demeurent à établir dans un cadre autorisé.
@@ -25,6 +27,6 @@
 ## Prochain jalon
 
 - La Phase 1.3 et la décision de mise en service restent ouvertes. Pour une reprise autorisée distincte, journaliser chaque assertion du scénario restauré et obtenir les preuves finales des files, de Telegram et de l’admission 0032. Seuil de reprise 120 s conservé.
-- Phase 2, suite. Qualifier l’installation PWA, le réseau dégradé, le cache SWR par compte, son invalidation à la déconnexion et le p95 inférieur à 50 ms sur 30 navigations à cache chaud. Mesurer le démarrage à froid séparément.
+- Avant publication, lever le refus hérité du contrôle d’index sur `tests/fixtures/golden/source-freshness.json`. Le contrôle de l’artefact frontend passe.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.

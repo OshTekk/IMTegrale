@@ -160,7 +160,7 @@ function StudentApp() {
     () =>
       subscribeToSessionChanges(() => {
         clearAccountState(queryClient);
-        queryClient.invalidateQueries({ queryKey: queryKeys.session });
+        void queryClient.resetQueries({ queryKey: queryKeys.session, exact: true });
       }),
     [queryClient],
   );
@@ -171,6 +171,22 @@ function StudentApp() {
         <Logo />
         <span className="loading-line" />
       </div>
+    );
+  }
+  if (session.isError && !session.data) {
+    return (
+      <main className="app-loading">
+        <Logo />
+        <div className="error-panel" role="alert">
+          <div>
+            <h2>Session indisponible</h2>
+            <p>Vérifie ta connexion pour accéder à tes résultats.</p>
+          </div>
+          <button className="secondary-button" type="button" onClick={() => session.refetch()}>
+            Réessayer
+          </button>
+        </div>
+      </main>
     );
   }
   if (!session.data?.authenticated || !session.data.account || !session.data.role) {

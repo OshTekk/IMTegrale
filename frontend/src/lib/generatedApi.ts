@@ -40,11 +40,13 @@ client.interceptors.error.use((error, response, request) => {
   if (error instanceof ApiError) return error;
   const status = response?.status ?? 0;
   const path = requestPath(request);
+  // A dashboard 403 is authoritative: the backend deletes the disabled account's session.
   const sessionExpired =
-    status === 401 &&
-    !path.includes("/auth/login") &&
-    path !== "/api/v1/admin/auth/passkey" &&
-    path !== "/api/v1/auth/pass/reconnect";
+    (status === 403 && path === "/api/v1/dashboard") ||
+    (status === 401 &&
+      !path.includes("/auth/login") &&
+      path !== "/api/v1/admin/auth/passkey" &&
+      path !== "/api/v1/auth/pass/reconnect");
   return apiResponseError(
     error,
     status,

@@ -29,7 +29,7 @@ export function ResultsUeDetailPage() {
   if (dashboard.isPending) {
     return <div className="results-detail-loading skeleton" aria-label="Chargement de l'UE" />;
   }
-  if (dashboard.isError || !dashboard.data) {
+  if (!dashboard.data) {
     return (
       <section className="error-panel results-error" role="alert">
         <TriangleAlert size={22} aria-hidden="true" />

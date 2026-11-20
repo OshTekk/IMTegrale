@@ -36,7 +36,7 @@ export function OverviewPage() {
   const session = useSession();
   const [semesterKey, setSemesterKey] = useState("");
   if (dashboard.isPending) return <LoadingOverview />;
-  if (dashboard.isError || !dashboard.data)
+  if (!dashboard.data)
     return (
       <div className="error-panel">
         <TriangleAlert size={22} />

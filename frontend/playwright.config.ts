@@ -25,6 +25,7 @@ export default defineConfig({
   },
   webServer: {
     command: "pnpm preview --host 127.0.0.1 --port 4173 --strictPort",
+    env: { BOTNOTE_SYNTHETIC_PREVIEW: "1" },
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !ci,
     timeout: 120_000,

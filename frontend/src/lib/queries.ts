@@ -138,6 +138,8 @@ export function useSession() {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: "always",
+    refetchOnReconnect: true,
+    networkMode: "always",
     retry: false,
   });
 }
@@ -147,7 +149,7 @@ export function useDashboard() {
   const accountId = currentAccountId(client);
   return useQuery({
     queryKey: queryKeys.dashboard(accountId),
-    queryFn: () => apiData(dashboardGetDashboard({ throwOnError: throwOnApiError })),
+    queryFn: ({ signal }) => apiData(dashboardGetDashboard({ signal, throwOnError: throwOnApiError })),
     staleTime: 20_000,
   });
 }

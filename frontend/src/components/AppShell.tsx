@@ -191,7 +191,7 @@ export function AppShell({ session, preloadRoute }: { session: Session; preloadR
               key={item.to}
               to={item.to}
               end={item.to === "/"}
-              viewTransition
+              viewTransition={item.to !== "/results"}
               onMouseEnter={() => preloadRoute(item.to)}
               onFocus={() => preloadRoute(item.to)}
               className={isAppNavItemActive(item.to, pathname) ? "active" : ""}
@@ -297,6 +297,16 @@ export function AppShell({ session, preloadRoute }: { session: Session; preloadR
           </div>
         </header>
         <main ref={mainRef} className="page-content" id="main-content" tabIndex={-1}>
+          {(pathname === "/" || pathname === "/results" || pathname.startsWith("/results/ue/")) &&
+            dashboard.data &&
+            (dashboard.isRefetchError || dashboard.isPaused) && (
+              <div className="error-panel" role="status">
+                <span>Derniers résultats disponibles. L’actualisation est momentanément indisponible.</span>
+                <button className="secondary-button" type="button" onClick={() => dashboard.refetch()}>
+                  Réessayer
+                </button>
+              </div>
+            )}
           <Suspense fallback={<PageRouteLoading />}>
             <Outlet />
           </Suspense>
@@ -312,7 +322,7 @@ export function AppShell({ session, preloadRoute }: { session: Session; preloadR
             key={item.to}
             to={item.to}
             end={item.to === "/"}
-            viewTransition
+            viewTransition={item.to !== "/results"}
             onTouchStart={() => preloadRoute(item.to)}
             onFocus={() => preloadRoute(item.to)}
             aria-current={isAppNavItemActive(item.to, pathname) ? "page" : undefined}
