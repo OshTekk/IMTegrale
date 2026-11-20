@@ -326,9 +326,10 @@ test("la topbar compacte garde la reconnexion et le nom complet accessibles", as
     ...(state.session.account as Record<string, unknown>),
     display_name: longName,
   };
-  const dashboardAccount = state.dashboard.account as Record<string, unknown>;
+  const dashboardAccount = state.dashboard.account;
+  if (!dashboardAccount.manual_sync) throw new Error("La fixture propriétaire doit exposer la synchronisation");
   dashboardAccount.manual_sync = {
-    ...(dashboardAccount.manual_sync as Record<string, unknown>),
+    ...dashboardAccount.manual_sync,
     state: "reauth_required",
     can_start: false,
   };

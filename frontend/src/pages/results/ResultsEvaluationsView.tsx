@@ -26,10 +26,7 @@ export function ResultsEvaluationsView({
     <div className="results-view">
       <ResultsFilters mode="evaluations" state={state} index={index} notes={notes} onChange={onChange} />
       <header className="results-view-heading">
-        <div>
-          <span className="section-kicker">Détail PASS</span>
-          <h2>Évaluations</h2>
-        </div>
+        <h2>Évaluations</h2>
         <p>
           {evaluations.length} résultat{evaluations.length > 1 ? "s" : ""}
         </p>

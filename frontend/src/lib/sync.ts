@@ -1,6 +1,20 @@
 import { useEffect, useState } from "react";
 import type { ManualSyncStatus } from "../types";
 
+export const syncSourceStates = {
+  fresh: "À jour",
+  partial: "Import partiel",
+  cached: "Cache utilisé",
+  failed: "Échec",
+  rejected: "Import refusé",
+  empty: "Aucun résultat importable",
+  not_read: "Non consulté",
+  unknown: "État inconnu",
+} satisfies Record<
+  ManualSyncStatus["sources"]["competences"]["state"] | ManualSyncStatus["sources"]["pass"]["state"],
+  string
+>;
+
 export function formatSyncDuration(value: number): string {
   const total = Math.max(0, Math.ceil(value));
   const hours = Math.floor(total / 3600);

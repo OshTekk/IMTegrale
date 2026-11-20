@@ -27,11 +27,7 @@ export function ResultsRecentView({
     <div className="results-view">
       <ResultsFilters mode="recent" state={state} index={index} notes={notes} onChange={onChange} />
       <header className="results-view-heading">
-        <div>
-          <span className="section-kicker">Ordre d'import</span>
-          <h2>Nouveautés</h2>
-        </div>
-        <p>Du plus récent au plus ancien</p>
+        <h2>Nouveautés</h2>
       </header>
       {groups.length ? (
         <div className="results-recent-groups">

@@ -2,6 +2,7 @@
 
 ## État actuel et commits certifiés
 
+- Branche `codex/phase2-results` issue de `2761e7a`. Jalon Résultats et contrat OpenAPI local documenté dans [la qualification Phase 2](docs/phase2-results/RESULTAT.md).
 - Branche de reprise `codex/w1-general-worker` issue de `8f20ba4`. Candidat 0032 `0b48fe6` intégré en `b1340f5` pour atteindre le runtime et le bandeau concernés. Aucun déploiement.
 - Historique détaillé et preuves des anciens essais consultables dans `537f904:STATE.md`. Lignée 0029 et reçu `d4c6ac0` séparés. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Aucun contrôle de production réalisé pendant cette reprise.
 - Phase 1.3 hors ligne, essai unique `537f904`. Migration 0029 → 0032, témoin, contrats SQL, restauration sur second cluster, web 0029 et rapprochement du premier envoi Telegram vérifiés.
@@ -11,6 +12,7 @@
 
 ## Pièges et invariants
 
+- Les DTO Résultats, le statut des sources et la fixture Playwright suivent les types générés. Le contrôle de régénération compare les octets depuis un répertoire temporaire. La date affichée par source est celle de la dernière publication.
 - Le parseur couvre quatre évaluations ELP110 à 11,68 et le rattachement des sous-codes connus. Un export à pagination annoncée et incomplète échoue avec `PASS_REPORT_INCOMPLETE`. Les RAT1 SIT140/SIT150 conservent leur coefficient 1.
 - HTML4.0 demandé avec `rc:Section=0` et `rc:Toolbar=false`. L’équivalence côté PASS et les exports structurés demeurent à établir dans un cadre autorisé.
 - Le dashboard et le PDF lisent les mêmes dates de publication. Le statut COMPETENCES vient du journal académique. La date de lot complet reste distincte pour la vérification métier.
@@ -21,6 +23,6 @@
 ## Prochain jalon
 
 - La Phase 1.3 et la décision de mise en service restent ouvertes. Pour une reprise autorisée distincte, journaliser chaque assertion du scénario restauré et obtenir les preuves finales des files, de Telegram et de l’admission 0032. Seuil de reprise 120 s conservé.
-- Phase 2. Types TypeScript stricts générés depuis OpenAPI, revue `$unslop` ou équivalente, quatre captures Playwright inspectées avant livraison à 1440 px et 390 px, chacune en clair et sombre.
+- Phase 2, suite. Qualifier les explications de rang pour le propriétaire, la note cible et le gain de places. Valider l’installation PWA, le réseau dégradé, l’isolation des comptes et le p95 sur 30 navigations à cache chaud.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.

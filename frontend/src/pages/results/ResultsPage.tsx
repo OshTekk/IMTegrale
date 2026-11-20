@@ -75,7 +75,11 @@ export function ResultsPage() {
 
   return (
     <div className="results-page">
-      <ResultsSummary summary={dashboard.data.summary} canDownloadReport={canDownloadReport} />
+      <ResultsSummary
+        summary={dashboard.data.summary}
+        sources={dashboard.data.account.manual_sync?.sources}
+        canDownloadReport={canDownloadReport}
+      />
       <ResultsTabs active={state.view} onChange={(view) => onChange({ view })} />
 
       <section

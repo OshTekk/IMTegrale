@@ -3,7 +3,9 @@ import { expect, test, type Page } from "@playwright/test";
 import { installFakeAppApi, installFakeEventSource, syntheticDashboard } from "./app-fixtures";
 
 async function expectNoSeriousA11yViolations(page: Page) {
-  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
   expect(
     results.violations
       .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
@@ -17,7 +19,7 @@ async function expectNoSeriousA11yViolations(page: Page) {
 async function openResults(page: Page, url = "/results") {
   await page.goto(url);
   await expect(page.getByRole("heading", { name: "Résultats", exact: true })).toBeVisible();
-  await expect(page.getByText("Résultats officiels")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Synthèse académique" })).toBeVisible();
 }
 
 test("Résultats remplace les deux anciennes entrées et conserve l'historique des vues", async ({ page }) => {
@@ -120,6 +122,7 @@ test("un viewer consulte Résultats sans action propriétaire ni édition", asyn
   await installFakeEventSource(page);
   await openResults(page, "/results?view=ues");
   await expect(page.getByRole("link", { name: "Relevé académique" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Sources des résultats" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /modifier|ajouter|supprimer/i })).toHaveCount(0);
   await page.goto("/ues/releve");
   await expect(page).toHaveURL("/results?view=ues");
@@ -249,8 +252,38 @@ for (const viewport of responsiveCases) {
       await expect(filters).toHaveAttribute("open", "");
     }
     await expectNoSeriousA11yViolations(page);
-    const screenshot = await page.screenshot({ fullPage: true, animations: "disabled" });
-    expect(screenshot.byteLength).toBeGreaterThan(1_000);
     expect(state.externalRequests).toEqual([]);
   });
+}
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  for (const theme of ["light", "dark"] as const) {
+    const captureName = `results-${viewport.width}-${theme}`;
+    test(`preuve visuelle ${captureName}`, async ({ page }, testInfo) => {
+      const state = await installFakeAppApi(page, "imt");
+      await installFakeEventSource(page);
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.clock.setFixedTime(new Date("2026-01-06T08:30:00Z"));
+      await openResults(page);
+
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      const sources = page.getByRole("list", { name: "Sources des résultats" });
+      await expect(sources).toContainText("PASS");
+      await expect(sources).toContainText("COMPÉTENCES");
+      await expect(sources).toContainText("Import partiel");
+      await expect(sources).toContainText("il y a 5 jours");
+      await expect(page.locator(".results-summary dd").first()).toHaveCSS("font-variant-numeric", "tabular-nums");
+      await expectNoSeriousA11yViolations(page);
+      expect(state.externalRequests).toEqual([]);
+      if (!process.env.CI) {
+        const path = testInfo.outputPath(`${captureName}.png`);
+        await page.screenshot({ path, fullPage: true, animations: "disabled", scale: "css" });
+        await testInfo.attach(captureName, { path, contentType: "image/png" });
+      }
+    });
+  }
 }

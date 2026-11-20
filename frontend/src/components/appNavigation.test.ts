@@ -60,10 +60,7 @@ describe("navigation Résultats", () => {
   it("keeps the Result entry active on UE deep links", () => {
     expect(isAppNavItemActive("/results", "/results/ue/UE-FICTIVE")).toBe(true);
     expect(isAppNavItemActive("/results", "/ues/releve")).toBe(true);
-    expect(appPageHeading("/results/ue/UE-FICTIVE", session)).toEqual([
-      "Résultats",
-      "UE, évaluations et nouveautés dans un espace unique",
-    ]);
+    expect(appPageHeading("/results/ue/UE-FICTIVE", session)).toEqual(["Résultats", ""]);
   });
 });
 

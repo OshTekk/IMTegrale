@@ -1,8 +1,8 @@
 import { BadgeCheck, CheckCircle2, ChevronDown, CircleDashed, ExternalLink, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { GradeBadge } from "../../components/GradeBadge";
-import { formatDate, formatNumber, yearLabel } from "../../lib/format";
+import { formatDate, formatNumber } from "../../lib/format";
 import type { NoteItem, UeItem } from "../../types";
 import { ResultsEvaluationItem } from "./ResultsEvaluationItem";
 
@@ -56,8 +56,7 @@ export function ResultsUeCard({
   showEvaluationSource: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const safeCode = ue.code.replace(/[^A-Za-z0-9_-]/g, "-");
-  const detailsId = `results-ue-evaluations-${safeCode}`;
+  const detailsId = useId();
   const detailUrl = `/results/ue/${encodeURIComponent(ue.code)}${returnSearch}`;
   const credits =
     ue.credits_ects === null
@@ -70,12 +69,8 @@ export function ResultsUeCard({
     <article className={`results-ue-card ${ue.credits_ects === null ? "needs-data" : ""}`}>
       <header>
         <div className="results-ue-identity">
-          <div>
-            <span className="code-label">{ue.code}</span>
-            <span>{ue.semester ?? yearLabel(ue.year)}</span>
-          </div>
+          <span className="code-label">{ue.code}</span>
           <h5>{ue.title || ue.code}</h5>
-          {ue.official_code && <small>{ue.official_code}</small>}
         </div>
         <ResultsUeStatus ue={ue} />
       </header>
@@ -89,7 +84,6 @@ export function ResultsUeCard({
           <dt>Grade</dt>
           <dd>
             <GradeBadge grade={ue.grade} description={ue.grade_description} />
-            <span className="sr-only">{gradeSourceLabel(ue.grade_source)}</span>
           </dd>
         </div>
         <div>
@@ -106,33 +100,39 @@ export function ResultsUeCard({
       </dl>
 
       <div className="results-ue-provenance">
-        <span>
-          <BadgeCheck size={15} aria-hidden="true" /> {gradeSourceLabel(ue.grade_source)}
-        </span>
-        {ue.metadata_refreshed_at && <span>Actualisée le {formatDate(ue.metadata_refreshed_at, false)}</span>}
-        <span>
-          {notes.length} évaluation{notes.length > 1 ? "s" : ""}
-        </span>
+        {ue.grade && (
+          <span>
+            <BadgeCheck size={15} aria-hidden="true" /> {gradeSourceLabel(ue.grade_source)}
+          </span>
+        )}
+        {ue.metadata_refreshed_at && (
+          <time dateTime={ue.metadata_refreshed_at}>
+            ECTS actualisés le {formatDate(ue.metadata_refreshed_at, false)}
+          </time>
+        )}
+        <span>{notes.length ? `${notes.length} évaluation${notes.length > 1 ? "s" : ""}` : "Aucune évaluation"}</span>
       </div>
 
       <footer>
         <Link className="secondary-button" to={detailUrl} viewTransition>
           <ExternalLink size={16} aria-hidden="true" /> Voir l'UE
         </Link>
-        <button
-          className="results-expand-button"
-          type="button"
-          onClick={() => setExpanded((current) => !current)}
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-        >
-          <span>{expanded ? "Masquer les évaluations" : "Voir les évaluations"}</span>
-          <ChevronDown className={expanded ? "is-open" : undefined} size={18} aria-hidden="true" />
-        </button>
+        {notes.length > 0 && (
+          <button
+            className="results-expand-button"
+            type="button"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-controls={detailsId}
+          >
+            <span>{expanded ? "Masquer les évaluations" : "Voir les évaluations"}</span>
+            <ChevronDown className={expanded ? "is-open" : undefined} size={18} aria-hidden="true" />
+          </button>
+        )}
       </footer>
 
       <div className="results-ue-details" id={detailsId} hidden={!expanded}>
-        {notes.length ? (
+        {expanded && (
           <ul className="results-evaluation-list">
             {notes.map((note) => (
               <ResultsEvaluationItem
@@ -144,8 +144,6 @@ export function ResultsUeCard({
               />
             ))}
           </ul>
-        ) : (
-          <p>Aucune évaluation détaillée n'est disponible pour cette UE.</p>
         )}
       </div>
     </article>

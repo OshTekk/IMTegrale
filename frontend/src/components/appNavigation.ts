@@ -43,7 +43,7 @@ export const appNavItems: AppNavItem[] = [
 
 export const appPageTitles: Record<string, [string, string]> = {
   "/": ["Vue d'ensemble", "Ta situation académique en un coup d'œil"],
-  "/results": ["Résultats", "UE, évaluations et nouveautés dans un espace unique"],
+  "/results": ["Résultats", ""],
   "/calendar": ["Agenda", "Tes cours et ton rythme de formation au même endroit"],
   "/ues/releve": ["Relevé académique", "Prépare un document personnel clair et partageable"],
   "/simulations/gpa": ["Simulations", "Projette ton GPA sans modifier tes données officielles"],

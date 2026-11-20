@@ -1,4 +1,4 @@
-import { RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { yearLabel } from "../../lib/format";
 import type { NoteItem } from "../../types";
@@ -54,7 +54,10 @@ export function ResultsFilters({
         <span>
           <SlidersHorizontal size={17} /> Filtres
         </span>
-        {filtered && <small>Actifs</small>}
+        <span>
+          {filtered && <small>Actifs</small>}
+          <ChevronDown className="results-filter-chevron" size={16} aria-hidden="true" />
+        </span>
       </summary>
       <div className="results-filter-fields">
         {mode === "evaluations" && (

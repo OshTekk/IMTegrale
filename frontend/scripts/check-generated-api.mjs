@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -18,21 +19,29 @@ function snapshot(directory) {
   return files;
 }
 
-const before = snapshot(generated);
-const result = spawnSync(join(root, "node_modules", ".bin", "openapi-ts"), [], {
-  cwd: root,
-  encoding: "utf8",
-  stdio: "inherit",
-});
-if (result.status !== 0) process.exit(result.status ?? 1);
+const scratch = mkdtempSync(join(tmpdir(), "imtegrale-openapi-"));
+try {
+  const result = spawnSync(join(root, "node_modules", ".bin", "openapi-ts"), ["--output", scratch, "--no-log-file"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`OpenAPI generation failed (${result.signal ?? result.status})`);
+  }
 
-const after = snapshot(generated);
-const paths = new Set([...before.keys(), ...after.keys()]);
-const changed = [...paths].filter((path) => before.get(path) !== after.get(path)).sort();
-if (changed.length) {
-  console.error("Generated API client drift detected:");
-  for (const path of changed) console.error(`- src/generated/api/${path}`);
-  console.error("Run `pnpm generate:api` and commit the generated files.");
-  process.exit(1);
+  const expected = snapshot(scratch);
+  const actual = snapshot(generated);
+  const paths = new Set([...expected.keys(), ...actual.keys()]);
+  const changed = [...paths].filter((path) => expected.get(path) !== actual.get(path)).sort();
+  if (changed.length) {
+    console.error("Generated API client drift detected:");
+    for (const path of changed) console.error(`- src/generated/api/${path}`);
+    console.error("Run `pnpm generate:api` and commit the generated files.");
+    process.exitCode = 1;
+  } else {
+    console.log(`generated API client: current (${expected.size} files)`);
+  }
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
 }
-console.log(`generated API client: current (${after.size} files)`);

@@ -1,3 +1,11 @@
+import type {
+  DashboardGetDashboardResponse,
+  EventResponse,
+  ManualSyncResponse,
+  PassAccessResponse,
+  ServiceSessionResponse,
+  SyncStartResponse as GeneratedSyncStartResponse,
+} from "./generated/api/types.gen";
 import type { LearningSessionAccess } from "./types/learning";
 
 export * from "./types/learning";
@@ -5,8 +13,17 @@ export * from "./types/learning";
 export type Role = "owner" | "editor" | "viewer";
 export type SyncPauseReason =
   "reauth_required" | "credential_invalid" | "credential_key_unavailable" | "autonomous_runtime_unavailable";
-export type AcademicSemester = "S5" | "S6" | "S7" | "S8" | "S9" | "S10";
+
+export type Dashboard = DashboardGetDashboardResponse;
+export type AcademicSemester = Dashboard["semesters"][number]["semester"];
 export type SimulationSemester = AcademicSemester;
+export type NoteItem = Dashboard["notes"][number];
+export type UeItem = Dashboard["ues"][number];
+export type EventItem = EventResponse;
+export type ManualSyncStatus = ManualSyncResponse;
+export type PassAccessStatus = PassAccessResponse;
+export type ServiceSessionStatus = ServiceSessionResponse;
+export type SyncStartResponse = GeneratedSyncStartResponse;
 
 export interface Session {
   authenticated: boolean;
@@ -20,170 +37,6 @@ export interface Session {
     imt_username: string | null;
   };
   learning?: LearningSessionAccess;
-}
-
-export interface NoteItem {
-  id: string;
-  source: "pass" | "manual";
-  ue_code: string;
-  label: string;
-  score: number;
-  coefficient: number;
-  is_resit: boolean;
-  has_override: boolean;
-  editable: boolean;
-  detected_at: string;
-  updated_at: string;
-}
-
-export interface UeItem {
-  code: string;
-  title: string;
-  year: string;
-  semester: AcademicSemester | null;
-  official_code: string | null;
-  credits_ects: number | null;
-  earned_credits_ects: number | null;
-  metadata_source: "manual" | "competences";
-  metadata_refreshed_at: string | null;
-  average: number | null;
-  grade: string | null;
-  grade_description: string | null;
-  grade_source: "competences" | "pass_calculated" | "manual_calculated";
-  gpa: number | null;
-  validated: boolean;
-  used_resit: boolean;
-  note_count: number;
-}
-
-export interface EventItem {
-  id: number;
-  kind: string;
-  payload: Record<string, unknown>;
-  actor: string;
-  created_at: string;
-}
-
-export interface ManualSyncStatus {
-  state: "available" | "cooldown" | "in_progress" | "pass_unavailable" | "reauth_required";
-  can_start: boolean;
-  cooldown_seconds: number;
-  retry_after_seconds: number;
-  cooldown_until: string | null;
-  active_until: string | null;
-  server_time: string;
-  last_request: {
-    request_id: string;
-    status: "queued" | "running" | "succeeded" | "failed" | "skipped";
-    actor: string;
-    accepted_at: string;
-    completed_at: string | null;
-    error_code: string | null;
-  } | null;
-  pass_access: PassAccessStatus;
-  sources?: {
-    pass: { state: "fresh" | "failed" | "unknown"; refreshed_at: string | null };
-    competences: {
-      state: "fresh" | "partial" | "cached" | "failed" | "rejected" | "empty" | "not_read" | "unknown";
-      refreshed_at: string | null;
-    };
-  };
-}
-
-export interface PassAccessStatus {
-  state: "available" | "busy" | "resting" | "circuit_open";
-  available: boolean;
-  available_at: string;
-  retry_after_seconds: number;
-  circuit: {
-    state: "closed" | "open" | "half_open";
-    reason: string | null;
-    next_probe_at: string | null;
-  };
-  quota?: {
-    hour: { used: number; limit: number; remaining: number };
-    day: { used: number; limit: number; remaining: number };
-    available_at: string;
-    retry_after_seconds: number;
-  } | null;
-  profile?: { refreshed_at: string | null; refresh_due: boolean } | null;
-  service_session?: ServiceSessionStatus | null;
-}
-
-export interface ServiceSessionStatus {
-  state: "active" | "reauth_required" | "owner_managed";
-  reauth_required: boolean;
-  beta: true;
-  retention_days: number;
-  established_at: string | null;
-  expires_at: string | null;
-  last_used_at: string | null;
-  pass_last_success_at: string | null;
-  hub_state: "unknown" | "ready" | "degraded";
-  hub_last_attempt_at: string | null;
-  hub_last_success_at: string | null;
-}
-
-export interface SyncStartResponse {
-  ok: boolean;
-  request_id: string;
-  status: "queued" | "running" | "succeeded" | "failed" | "skipped";
-  idempotent_replay: boolean;
-  accepted_at: string;
-  cooldown_until: string;
-  retry_after_seconds: number;
-  server_time: string;
-  error_code: string | null;
-}
-
-export interface Dashboard {
-  generated_at: string;
-  latest_event_id: number;
-  account: {
-    id: string;
-    display_name: string;
-    imt_username: string | null;
-    last_sync_at: string | null;
-    last_sync_status: "never" | "running" | "success" | "error";
-    last_sync_error: string | null;
-    manual_sync: ManualSyncStatus | null;
-    telegram_enabled: boolean;
-  };
-  summary: {
-    average: number | null;
-    average_credits: number;
-    gpa: number | null;
-    gpa_credits: number;
-    validated_credits: number;
-    note_count: number;
-    ue_count: number;
-    missing_ects_count: number;
-  };
-  years: Array<{
-    year: string;
-    label: string;
-    average: number | null;
-    average_credits: number;
-    gpa: number | null;
-    gpa_credits: number;
-    validated_credits: number;
-    ue_count: number;
-  }>;
-  semesters: Array<{
-    semester: AcademicSemester;
-    label: AcademicSemester;
-    average: number | null;
-    average_credits: number;
-    gpa: number | null;
-    gpa_credits: number;
-    validated_credits: number;
-    ue_count: number;
-  }>;
-  ues: UeItem[];
-  notes: NoteItem[];
-  grade_distribution: Array<{ grade: string; count: number }>;
-  grade_scale: Array<{ grade: string; description: string; gpa: number }>;
-  events: EventItem[];
 }
 
 export interface CalendarStatus {

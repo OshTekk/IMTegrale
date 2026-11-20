@@ -8,7 +8,7 @@ import { learningEntryVisible } from "../lib/learning";
 import { requestServerConfirmedLogout, type LogoutState } from "../lib/logout";
 import { queryKeys, replaceSessionState, useDashboard, useRefreshDashboard } from "../lib/queries";
 import { broadcastSessionChange } from "../lib/sessionSync";
-import { formatSyncDuration, manualSyncMessage, useServerCountdown } from "../lib/sync";
+import { formatSyncDuration, manualSyncMessage, syncSourceStates, useServerCountdown } from "../lib/sync";
 import { useAccountEventStream } from "../lib/useAccountEventStream";
 import type { ManualSyncStatus, Session } from "../types";
 import { Logo } from "./Logo";
@@ -25,25 +25,9 @@ const LOGOUT_FAILED: LogoutState = 4;
 const LOGOUT_INDETERMINATE: LogoutState = 5;
 let logoutGeneration = 0;
 
-const syncSourceStates = {
-  fresh: "à jour",
-  partial: "import partiel",
-  cached: "cache utilisé",
-  failed: "échec",
-  rejected: "import refusé",
-  empty: "aucun résultat importable",
-  not_read: "non consulté",
-  unknown: "état inconnu",
-} as const;
-
-function syncSourceLabel(
-  name: string,
-  source: NonNullable<ManualSyncStatus["sources"]>["competences"],
-) {
-  const date = source.refreshed_at
-    ? ` · ${new Date(source.refreshed_at).toLocaleDateString("fr-FR")}`
-    : "";
-  return `${name} ${syncSourceStates[source.state]}${date}`;
+function syncSourceLabel(name: string, source: ManualSyncStatus["sources"]["competences" | "pass"]) {
+  const date = source.refreshed_at ? ` · ${new Date(source.refreshed_at).toLocaleDateString("fr-FR")}` : "";
+  return `${name} · ${syncSourceStates[source.state]}${date}`;
 }
 
 function PageRouteLoading() {
@@ -230,7 +214,7 @@ export function AppShell({ session, preloadRoute }: { session: Session; preloadR
           <span className={`live-dot ${live}`} />
           <div>
             <strong>{live === "connected" ? "Données en direct" : "Reconnexion…"}</strong>
-            {sourceFreshness ? (
+            {sourceFreshness && pathname === "/results" ? null : sourceFreshness ? (
               <>
                 <span>{syncSourceLabel("PASS", sourceFreshness.pass)}</span>
                 <span>{syncSourceLabel("COMPETENCES", sourceFreshness.competences)}</span>
@@ -250,7 +234,7 @@ export function AppShell({ session, preloadRoute }: { session: Session; preloadR
         <header className="topbar">
           <div className="page-heading">
             <h1>{title}</h1>
-            <p>{subtitle}</p>
+            {subtitle && <p>{subtitle}</p>}
           </div>
           <div className="topbar-actions">
             {primaryOwner && (

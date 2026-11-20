@@ -11,6 +11,18 @@ const status = (state: ManualSyncStatus["state"]): ManualSyncStatus => ({
   active_until: state === "in_progress" ? "2026-07-16T10:15:00Z" : null,
   server_time: "2026-07-16T10:02:28Z",
   last_request: null,
+  sources: {
+    pass: { state: "unknown", refreshed_at: null },
+    competences: {
+      state: "unknown",
+      refreshed_at: null,
+      accepted: 0,
+      preserved: 0,
+      invalid_credits: 0,
+      excluded_status: 0,
+      missing_semester: 0,
+    },
+  },
   pass_access: {
     state: "available",
     available: true,

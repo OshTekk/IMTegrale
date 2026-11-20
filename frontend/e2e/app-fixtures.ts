@@ -1,4 +1,9 @@
 import type { Page, Route } from "@playwright/test";
+import type {
+  DashboardGetDashboardResponse as Dashboard,
+  PassAccessResponse,
+  ServiceSessionResponse,
+} from "../src/generated/api/types.gen";
 
 export const SYNTHETIC_APP_FIXTURE_ONLY = true as const;
 export const SYNTHETIC_LOGOUT_ACCOUNT_B_ID = "account-app-e2e-fictif-b";
@@ -19,7 +24,7 @@ export interface FakeAppState {
   calendarStatus: Record<string, unknown>;
   calendarStatusError: boolean;
   csrfHeaders: Array<string | undefined>;
-  dashboard: Record<string, unknown>;
+  dashboard: Dashboard;
   dashboardDelayMs: number;
   dashboardError: boolean;
   dashboardRequests: number;
@@ -84,7 +89,7 @@ function session(mode: AppSessionMode, sessionAccount = account): Record<string,
   };
 }
 
-const serviceSession = {
+const serviceSession: ServiceSessionResponse = {
   state: "active",
   reauth_required: false,
   beta: true,
@@ -98,7 +103,7 @@ const serviceSession = {
   hub_last_success_at: "2026-01-01T08:30:00Z",
 };
 
-const passAccess = {
+const passAccess: PassAccessResponse = {
   state: "available",
   available: true,
   available_at: "2026-01-01T08:00:00Z",
@@ -424,7 +429,7 @@ function syntheticTafWishesResponse(state: FakeAppState) {
   };
 }
 
-export const syntheticDashboard = {
+export const syntheticDashboard: Dashboard = {
   generated_at: "2026-01-01T08:30:00Z",
   latest_event_id: 1,
   account: {
@@ -442,6 +447,18 @@ export const syntheticDashboard = {
       server_time: "2026-01-01T08:30:00Z",
       last_request: null,
       pass_access: passAccess,
+      sources: {
+        pass: { state: "fresh", refreshed_at: "2026-01-01T08:30:00Z" },
+        competences: {
+          state: "partial",
+          refreshed_at: "2026-01-01T08:30:00Z",
+          accepted: 1,
+          preserved: 1,
+          invalid_credits: 1,
+          excluded_status: 0,
+          missing_semester: 0,
+        },
+      },
     },
     telegram_enabled: false,
   },
@@ -952,6 +969,7 @@ export async function installFakeAppApi(
     if (url.pathname === "/api/v1/dashboard") {
       state.dashboardRequests += 1;
       const dashboard = structuredClone(state.dashboard);
+      if (state.session.role !== "owner") dashboard.account.manual_sync = null;
       await syntheticDelay(state.dashboardDelayMs);
       if (state.dashboardError) {
         await json(route, { detail: { code: "SERVICE_UNAVAILABLE", message: "Service fictif indisponible." } }, 503);
