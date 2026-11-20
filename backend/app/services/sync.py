@@ -36,6 +36,7 @@ from app.services.imt import (
     CompetencyUe,
     ImtAuthenticationError,
     ImtFetchError,
+    ImtPassReportIncomplete,
     PassEntry,
     PassProfile,
 )
@@ -547,6 +548,8 @@ def _sync_error(exc: Exception) -> tuple[str, str]:
         return exc.code, exc.message
     if isinstance(exc, ImtAuthenticationError):
         return "SYNC_AUTHENTICATION_FAILED", "Les identifiants IMT ne sont plus valides."
+    if isinstance(exc, ImtPassReportIncomplete):
+        return exc.code, exc.message
     if isinstance(exc, ImtFetchError):
         return "SYNC_UPSTREAM_FAILED", "PASS n'a pas pu être synchronisé."
     if isinstance(exc, SyncAlreadyRunning):

@@ -15,8 +15,9 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import SessionLocal, utcnow
 from app.limits import MAX_SYNC_REQUESTS_PER_ACCOUNT
-from app.models import Account, SyncRequest, new_id
+from app.models import AcademicImport, Account, SyncRequest, new_id
 from app.observability import current_correlation_id
+from app.services.academic_import import competences_published_at
 from app.services.events import record_event
 
 MANUAL_SYNC_COOLDOWN_SECONDS = 600
@@ -453,7 +454,10 @@ def manual_sync_view(
     )
     latest_view = None
     competency_result = {}
-    notes_source_state = "unknown"
+    pass_published_at = (
+        ensure_utc(account.last_successful_sync_at) if account.last_successful_sync_at else None
+    )
+    notes_source_state = "fresh" if pass_published_at else "unknown"
     competency_state = "unknown"
     if latest is not None:
         latest_status = latest.status
@@ -474,8 +478,30 @@ def manual_sync_view(
             competency_result = (latest.result or {}).get("competences", {})
             competency_state = competency_result.get("state", "unknown")
         elif latest_status == "failed":
-            notes_source_state = "failed"
+            failure_at = ensure_utc(latest.completed_at or latest.accepted_at)
+            if pass_published_at is None or failure_at >= pass_published_at:
+                notes_source_state = "failed"
             competency_state = "not_read"
+
+    published_at = competences_published_at(db, account)
+    # The academic journal covers logins, syncs and replays. A failed PASS
+    # request cannot overwrite the last recorded HUB outcome.
+    latest_import = db.execute(
+        select(AcademicImport.competences_status, SyncRequest.result)
+        .outerjoin(
+            SyncRequest,
+            (SyncRequest.id == AcademicImport.sync_request_id)
+            & (SyncRequest.account_id == AcademicImport.account_id),
+        )
+        .where(AcademicImport.account_id == account.id)
+        .order_by(AcademicImport.recorded_at.desc(), AcademicImport.id.desc())
+        .limit(1)
+    ).first()
+    if latest_import is not None:
+        competency_state, result = latest_import
+        competency_result = (result or {}).get("competences", {})
+    elif published_at is not None and competency_state in {"unknown", "not_read"}:
+        competency_state = "cached"
 
     from app.services.pass_gateway import pass_status_view
 
@@ -507,11 +533,11 @@ def manual_sync_view(
         "sources": {
             "pass": {
                 "state": notes_source_state,
-                "refreshed_at": account.last_successful_sync_at,
+                "refreshed_at": pass_published_at,
             },
             "competences": {
                 "state": competency_state,
-                "refreshed_at": account.ue_metadata_refreshed_at,
+                "refreshed_at": published_at,
                 "accepted": competency_result.get("accepted", 0),
                 "preserved": competency_result.get("preserved", 0),
                 "invalid_credits": competency_result.get("invalid_credits", 0),

@@ -17,7 +17,7 @@ from app.database import SessionLocal, utcnow
 from app.models import Account, DurableJob, new_id
 from app.security import AuthContext, client_identity
 from app.services.auth_protection import AuthProtectionRejected
-from app.services.imt import ImtAuthenticationError, ImtFetchError, PassProfile
+from app.services.imt import ImtAuthenticationError, ImtFetchError, ImtPassReportIncomplete, PassProfile
 from app.services.imt_login import (
     ImtLoginAuthority,
     ImtLoginFinalizationRejected,
@@ -170,15 +170,13 @@ def login_failure(error_code: str, client_error: dict | None, *, operation: str 
             error_code = "SYNC_CREDENTIAL_VERIFICATION_FAILED"
         elif error_code == "IMT_LOGIN_UNAVAILABLE":
             error_code = "SYNC_CREDENTIAL_VERIFICATION_UNAVAILABLE"
+    messages = {
+        PassSessionStorageUnavailable.code: PassSessionStorageUnavailable.message,
+        ImtPassReportIncomplete.code: ImtPassReportIncomplete.message,
+    }
     return HTTPException(
         status_code,
-        {
-            "code": error_code,
-            "message": (
-                PassSessionStorageUnavailable.message
-                if error_code == PassSessionStorageUnavailable.code else _GENERIC_IMT_LOGIN_ERROR
-            ),
-        },
+        {"code": error_code, "message": messages.get(error_code, _GENERIC_IMT_LOGIN_ERROR)},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -331,6 +329,8 @@ def process_imt_login_job(claim: JobClaim, runtime: SyncRuntimeContext | None) -
         )
     except EnvelopeKeyUnavailableError:
         finish_job(claim, success=False, error_code="IMT_LOGIN_KEY_UNAVAILABLE")
+    except ImtPassReportIncomplete as exc:
+        finish_job(claim, success=False, error_code=exc.code)
     except ImtFetchError:
         finish_job(claim, success=False, error_code="IMT_LOGIN_UNAVAILABLE")
     except PassSessionStorageUnavailable as exc:

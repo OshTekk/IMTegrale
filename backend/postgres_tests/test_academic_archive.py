@@ -30,7 +30,10 @@ from tests.imt_test_client import ImtJourneyClient
 FIXTURES = Path(__file__).parent / "fixtures" / "academic_replay"
 BEARER = "fictional-bearer-sso-1234567890"
 COOKIE = "fictional-pass-cookie-1234567890"
-REPORT = "https://pass.imt-atlantique.fr/OpDotNet/export?ticket=fictional-url-ticket&Format=HTML4.0"
+REPORT = (
+    "https://pass.imt-atlantique.fr/OpDotNet/export?ticket=fictional-url-ticket"
+    "&Format=HTML4.0&rc%3ASection=0&rc%3AToolbar=false"
+)
 RESULTS = f"{imt.COMPETENCIES_RESULTS_BASE_URL}/101"
 
 

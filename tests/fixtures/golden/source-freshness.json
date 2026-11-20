@@ -1,0 +1,8 @@
+{
+  "description": "DÉMO FICTIVE. Horodatages de recette synthétiques.",
+  "pass": "2026-11-18T13:40:00Z",
+  "competences_last_complete": "2026-10-16T13:00:00Z",
+  "competences_partial": "2026-11-18T13:41:00Z",
+  "competences_ues": ["ENT130", "MGP210"],
+  "pass_failure": "2026-11-20T13:00:00Z"
+}

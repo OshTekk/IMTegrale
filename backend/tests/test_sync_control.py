@@ -179,17 +179,18 @@ def test_partial_official_import_keeps_prior_values_and_reports_source_status(
     rows[:] = [dict(row, credit_presente=""), row, new_result]
     partial = synchronize()
     sources = partial["account"]["manual_sync"]["sources"]
+    by_code = {ue["code"]: ue for ue in partial["ues"]}
     assert sources["pass"]["state"] == "fresh"
     assert sources["competences"] == {
         "state": "partial",
-        "refreshed_at": previous["metadata_refreshed_at"],
+        "refreshed_at": by_code["DEF234"]["metadata_refreshed_at"],
         "accepted": 1,
         "preserved": 1,
         "invalid_credits": 1,
         "excluded_status": 0,
         "missing_semester": 0,
     }
-    by_code = {ue["code"]: ue for ue in partial["ues"]}
+    assert by_code["DEF234"]["metadata_refreshed_at"] > previous["metadata_refreshed_at"]
     assert by_code["ABC123"]["metadata_refreshed_at"] is None
     assert by_code["ABC123"]["grade"] == "C"
     assert by_code["DEF234"]["grade_source"] == "competences"

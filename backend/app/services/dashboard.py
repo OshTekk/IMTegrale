@@ -10,7 +10,7 @@ from app.calculations import GRADE_SCALE, grade_for_average, grade_from_code, ue
 from app.database import utcnow
 from app.limits import MAX_DASHBOARD_NOTES
 from app.models import Account, Event, Note, UeSetting
-from app.services.sync_control import manual_sync_view
+from app.services.sync_control import ensure_utc, manual_sync_view
 
 
 def note_view(note: Note) -> dict:
@@ -145,7 +145,10 @@ def calculate_ues(notes: list[Note], settings: list[UeSetting]) -> list[dict]:
                 "credits_ects": setting.credits_ects if setting else None,
                 "earned_credits_ects": setting.earned_credits_ects if setting else None,
                 "metadata_source": setting.metadata_source if setting else "manual",
-                "metadata_refreshed_at": setting.metadata_refreshed_at if setting else None,
+                "metadata_refreshed_at": (
+                    ensure_utc(setting.metadata_refreshed_at)
+                    if setting and setting.metadata_refreshed_at else None
+                ),
                 "average": average,
                 "grade": grade.grade if grade else None,
                 "grade_description": grade.description if grade else None,

@@ -390,7 +390,9 @@ def test_competencies_refresh_reports_primary_failure(
     monkeypatch, caplog, conflicting_results: bool
 ) -> None:
     client = ImtPassClient()
-    export_url = "https://pass.imt-atlantique.fr/OpDotNet/export?Format=HTML4.0"
+    export_url = (
+        "https://pass.imt-atlantique.fr/OpDotNet/export?Format=HTML4.0&rc%3ASection=0&rc%3AToolbar=false"
+    )
     results_url = f"{COMPETENCIES_RESULTS_BASE_URL}/101"
     rows = [
         {

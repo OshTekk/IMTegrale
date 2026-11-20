@@ -418,6 +418,7 @@ def academic_report_snapshot(
     if semester != "all" and semester not in VALID_SEMESTERS:
         raise ValueError("Semestre invalide")
     dashboard = dashboard_snapshot(db, account, role="owner", include_simulations=False)
+    sources = dashboard["account"]["manual_sync"]["sources"]
     ues = [ue for ue in dashboard["ues"] if semester == "all" or ue["semester"] == semester]
     if not ues:
         raise AcademicReportUnavailable("Aucune UE n'est disponible pour ce périmètre")
@@ -472,8 +473,8 @@ def academic_report_snapshot(
             "observed_at": account.academic_verified_at or account.profile_refreshed_at,
         },
         "freshness": {
-            "pass": account.last_sync_at,
-            "competences": account.ue_metadata_refreshed_at,
+            "pass": sources["pass"]["refreshed_at"],
+            "competences": sources["competences"]["refreshed_at"],
             "profile": account.profile_refreshed_at,
         },
         "summary": {

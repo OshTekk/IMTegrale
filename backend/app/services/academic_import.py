@@ -2,12 +2,25 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import AcademicChange, AcademicImport, Note, UeSetting
+from app.models import AcademicChange, AcademicImport, Account, Note, UeSetting
+
+
+def competences_published_at(db: Session, account: Account) -> datetime | None:
+    """Latest accepted official value, including rows published by a partial import."""
+    latest_row = db.scalar(select(func.max(UeSetting.metadata_refreshed_at)).where(
+        UeSetting.account_id == account.id,
+        UeSetting.metadata_source == "competences",
+    ))
+    dates = (latest_row, account.ue_metadata_refreshed_at)
+    return max(
+        (date.astimezone(UTC) if date.tzinfo else date.replace(tzinfo=UTC) for date in dates if date),
+        default=None,
+    )
 
 
 def canonical_digest(value: object) -> str:

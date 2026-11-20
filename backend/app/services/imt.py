@@ -14,12 +14,13 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.cookies import CookieError, SimpleCookie
+from itertools import islice
 from typing import Literal
 from urllib.parse import parse_qsl, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from uuid import uuid4
 
 import requests
-from bs4 import BeautifulSoup, SoupStrainer
+from bs4 import BeautifulSoup, Comment
 
 from app.config import get_settings
 from app.services.academic_archive import (
@@ -87,6 +88,11 @@ class ImtAuthenticationError(ImtError):
 
 class ImtFetchError(ImtError):
     pass
+
+
+class ImtPassReportIncomplete(ImtFetchError):
+    code = "PASS_REPORT_INCOMPLETE"
+    message = "Le rapport PASS incomplet ne peut pas être importé."
 
 
 class ImtAcademicCaptureError(ImtFetchError):
@@ -223,14 +229,28 @@ def _form_action(base_url: str, raw_action: object, allowed_origins: Collection[
     return validate_imt_url(urljoin(base_url, action), allowed_origins)
 
 
-def _with_export_format(url: str) -> str:
+_PASS_EXPORT_PATH = re.compile(
+    r"""(?:["']ExportUrlBase["']|\bExportUrlBase)\s*:\s*(["'])([^"'\r\n]+)\1"""
+)
+
+
+def _pass_export_url(response: requests.Response) -> str:
+    match = _PASS_EXPORT_PATH.search(response.text)
+    if match is None:
+        raise ImtFetchError("PASS n'a pas fourni l'export des notes")
+    target = html_lib.unescape(match[2].replace(r"\u0026", "&").replace(r"\/", "/"))
+    url = validate_imt_url(urljoin(response.url, target), {PASS_ORIGIN})
     parsed = urlsplit(url)
+    if not parsed.path.casefold().startswith("/opdotnet/"):
+        raise ImtFetchError("Le chemin d'export PASS a été refusé")
+
     query = [
         (key, value)
         for key, value in parse_qsl(parsed.query, keep_blank_values=True)
-        if key.lower() != "format"
+        if key.casefold() not in {"format", "rc:section", "rc:toolbar"}
     ]
-    query.append(("Format", "HTML4.0"))
+    # SSRS URL access renders every section when rc:Section is zero.
+    query.extend((("Format", "HTML4.0"), ("rc:Section", "0"), ("rc:Toolbar", "false")))
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
 
 
@@ -774,21 +794,12 @@ class ImtPassClient:
                     self.authenticated = False
                     raise ImtAuthenticationError("La session IMT n'a pas pu être ouverte")
 
-                match = re.search(r'["\']ExportUrlBase["\']\s*:\s*"([^"]+)"', response.text)
-                export_path = match.group(1) if match else None
-                if not export_path:
-                    index = response.text.find("ExportUrlBase")
-                    snippet = response.text[index : index + 300] if index >= 0 else ""
-                    fallback = re.search(r':\s*"([^"]+)"', snippet)
-                    export_path = fallback.group(1) if fallback else None
-                if not export_path:
-                    raise ImtFetchError("PASS n'a pas fourni l'export des notes")
-
-                raw_export_url = html_lib.unescape(export_path.replace("\\u0026", "&"))
-                export_url = validate_imt_url(urljoin(response.url, raw_export_url), {PASS_ORIGIN})
-                if not urlsplit(export_url).path.lower().startswith("/opdotnet/"):
-                    raise ImtFetchError("Le chemin d'export PASS a été refusé")
-                export_url = _with_export_format(export_url)
+                export_url = _pass_export_url(response)
+                viewer_pages = _pass_page_markers(BeautifulSoup(response.text, "html.parser"))
+                minimum_pages = max(
+                    (count or page + int(estimated) for page, count, estimated in viewer_pages),
+                    default=1,
+                )
 
                 exported = self._get(
                     export_url,
@@ -799,6 +810,10 @@ class ImtPassClient:
                 content_type = exported.headers.get("Content-Type", "text/html").lower()
                 if "text/html" not in content_type:
                     raise ImtFetchError("PASS a renvoyé un format d'export inattendu")
+                # Check the response even when the viewer has no page counter.
+                # The PASS wrapper may ignore SSRS rendering options.
+                pages = _pass_page_markers(BeautifulSoup(exported.text, "html.parser"))
+                _validate_pass_pages(pages, minimum_pages=minimum_pages)
                 self._capture_academic_response(
                     exported, export_url, source="pass",
                     secrets=(competency_credentials[1],) if competency_credentials else (),
@@ -1075,6 +1090,68 @@ class _PassRowCounter(HTMLParser):
             raise ImtFetchError("L'export PASS contient trop de lignes")
 
 
+_PASS_PAGE = re.compile(r"\b([0-9]{1,5})\s+sur\s+(?:([0-9]{1,5})(?![0-9])\s*(\?)?|(\?))", re.IGNORECASE
+)
+_PASS_UE_HEADER = re.compile(
+    r"(libelle de l['’]\s*)?evaluation\s+([a-z]{3,4}\d{3}[a-z0-9]*)(?:\s+[-–:]\s+.+)?"
+)
+_PASS_ASSESSMENT_CODE = re.compile(r"^(?:CC|CS)\s+([A-Z]{3,4}\d{3}[A-Z0-9]*)\b", re.IGNORECASE)
+_PASS_SUBCODES = {
+    f"{parent[:-1]}{index}": parent
+    for parent, count in (("ELP110", 3), ("MGP110", 3), ("RES110", 3), ("MTS110", 2), ("INF110", 2))
+    for index in range(1, count + 1)
+}
+_PASS_WEIGHTED_GROUPS = frozenset(_PASS_SUBCODES.values())
+
+
+def _pass_page_markers(soup: BeautifulSoup) -> list[tuple[int, int | None, bool]]:
+    # ReportViewer can put the current page in an input next to the total.
+    for control in soup.find_all("input", id=re.compile(r"(?:^|_)CurrentPage(?:TextBox)?$", re.IGNORECASE)):
+        value = control.get("value", "")
+        if re.fullmatch(r"[0-9]{1,5}", value):
+            control.replace_with(value)
+
+    pages = []
+    for fragment in soup.find_all(string=re.compile(r"\bsur\b", re.IGNORECASE)):
+        if isinstance(fragment, Comment) or fragment.parent.name in {"script", "style"}:
+            continue
+        for container in (fragment, *islice(fragment.parents, 3)):
+            if isinstance(container, str):
+                text = str(container)
+            elif container.name in {"script", "style"}:
+                break
+            else:
+                text = container.get_text(" ", strip=True)
+            marker = _PASS_PAGE.fullmatch(_clean(text))
+            if marker:
+                page, count, estimated, unknown = marker.groups()
+                pages.append((int(page), int(count) if count else None, bool(estimated or unknown)))
+                break
+    return pages
+
+
+def _validate_pass_pages(pages: list[tuple[int, int | None, bool]], *, minimum_pages: int = 1) -> None:
+    if not pages:
+        if minimum_pages > 1:
+            raise ImtPassReportIncomplete(ImtPassReportIncomplete.message)
+        return
+    # The same page marker can be printed in both the header and the footer.
+    unique = [marker for index, marker in enumerate(pages) if index == 0 or marker != pages[index - 1]]
+    last_page, last_count, estimated = unique[-1]
+    if (
+        estimated
+        or last_count != last_page
+        or len(unique) != last_page
+        or last_page < minimum_pages
+        or any(
+            page != index or (count is not None and not page <= count <= last_page)
+            or (not tentative and count != last_page)
+            for index, (page, count, tentative) in enumerate(unique, start=1)
+        )
+    ):
+        raise ImtPassReportIncomplete(ImtPassReportIncomplete.message)
+
+
 def parse_pass_export(content: str) -> list[PassEntry]:
     if len(content.encode("utf-8")) > MAX_EXPORT_BYTES:
         raise ImtFetchError("L'export PASS dépasse la taille autorisée")
@@ -1083,42 +1160,49 @@ def parse_pass_export(content: str) -> list[PassEntry]:
     counter.feed(content)
     counter.close()
 
-    soup = BeautifulSoup(content, "html.parser", parse_only=SoupStrainer("tr"))
+    soup = BeautifulSoup(content, "html.parser")
+    _validate_pass_pages(_pass_page_markers(soup))
     current_ue = ""
     entries: dict[tuple[str, str, float, bool], PassEntry] = {}
-    ue_pattern = re.compile(r"\b[A-Z]{3,4}\d{3}[A-Z0-9]*\b", re.IGNORECASE)
+    weights: dict[str, set[tuple[str, float]]] = {}
 
     for row in soup.find_all("tr", limit=MAX_PASS_ROWS):
-        cells = [_clean(cell.get_text(" ", strip=True)) for cell in row.find_all("td", recursive=False)]
-        cells = [cell for cell in cells if cell and cell != "\xa0"]
-        if not cells:
+        cells = [
+            _clean(cell.get_text(" ", strip=True))
+            for cell in row.find_all(["td", "th"], recursive=False)
+            if cell.find(["table", "tr"]) is None
+        ]
+        while cells and not cells[-1]:
+            cells.pop()
+        if len(cells) == 1 and (header := _PASS_UE_HEADER.fullmatch(_fold(cells[0]))):
+            qualifier, code = header.groups()
+            code = code.upper()
+            if len(code) > MAX_UE_CODE_LENGTH:
+                raise ImtFetchError("Un code UE fourni par PASS est trop long")
+            parent = _PASS_SUBCODES.get(code)
+            if parent is not None and current_ue != parent:
+                raise ImtFetchError("Une sous-évaluation PASS est détachée de son UE")
+            if qualifier and current_ue != (parent or code):
+                raise ImtFetchError("Un en-tête d'évaluation PASS est ambigu")
+            current_ue = parent or code
             continue
-        line = _clean(" ".join(cells))
-        if "evaluation" in line.lower():
-            match = ue_pattern.search(line)
-            if match:
-                current_ue = match.group(0).upper()
-                if len(current_ue) > MAX_UE_CODE_LENGTH:
-                    raise ImtFetchError("Un code UE fourni par PASS est trop long")
-            continue
-        if any(
-            "libell" in cell.lower() or "coefficient" in cell.lower() or cell.lower() == "notes"
-            for cell in cells
-        ):
-            continue
-        if not current_ue or len(cells) < 4:
+        if len(cells) < 3:
             continue
 
-        label, rule, coefficient_text, score_text = cells[:4]
-        if "classique" not in rule.lower() and "/20" not in rule:
+        label, rule, coefficient_text = cells[:3]
+        if not label or ("classique" not in rule.casefold() and "/20" not in rule):
             continue
-        score = _decimal(score_text)
+        if not current_ue:
+            raise ImtFetchError("Une évaluation PASS est détachée de son UE")
+        assessment = _PASS_ASSESSMENT_CODE.match(label)
+        if assessment and (parent := _PASS_SUBCODES.get(assessment[1].upper())) and current_ue != parent:
+            raise ImtFetchError("Une sous-évaluation PASS est détachée de son UE")
+
         coefficient = _decimal(coefficient_text)
-        if score is None or coefficient is None:
-            continue
-        if not math.isfinite(score) or not math.isfinite(coefficient):
+        score = _decimal(cells[3]) if len(cells) >= 4 else None
+        if any(value is not None and not math.isfinite(value) for value in (score, coefficient)):
             raise ImtFetchError("PASS a fourni une valeur numérique non finie")
-        if not 0 <= score <= 20 or coefficient <= 0:
+        if coefficient is None or coefficient <= 0:
             continue
         if coefficient > MAX_NOTE_COEFFICIENT:
             raise ImtFetchError("PASS a fourni un coefficient supérieur à la limite autorisée")
@@ -1126,6 +1210,11 @@ def parse_pass_export(content: str) -> list[PassEntry]:
             raise ImtFetchError("Un libellé de note fourni par PASS est trop long")
 
         is_resit = _is_resit(label)
+        if current_ue in _PASS_WEIGHTED_GROUPS and not is_resit:
+            weights.setdefault(current_ue, set()).add((label.casefold(), coefficient))
+        if score is None or not 0 <= score <= 20:
+            continue
+
         key = (current_ue, label.casefold(), coefficient, is_resit)
         if key not in entries and len(entries) >= MAX_PASS_ENTRIES:
             raise ImtFetchError("L'export PASS contient trop de notes")
@@ -1136,6 +1225,14 @@ def parse_pass_export(content: str) -> list[PassEntry]:
             coefficient=coefficient,
             is_resit=is_resit,
         )
+
+    for group in weights.values():
+        coefficients = [coefficient for _, coefficient in group]
+        total = math.fsum(coefficients)
+        # Large individual weights indicate the 100-point scale. Grades may
+        # be pending, so validate the structural weights rather than the marks.
+        if total > 100.000001 or (max(coefficients) > 20 and not math.isclose(total, 100, abs_tol=1e-6)):
+            raise ImtFetchError("Les coefficients d'une UE PASS sont incohérents")
 
     logger.info("PASS export parsed: %s notes", len(entries))
     return list(entries.values())
