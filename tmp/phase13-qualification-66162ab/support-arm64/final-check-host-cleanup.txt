@@ -1,0 +1,2 @@
+QEMU processes: 0
+Temporary qualification disks: 0
