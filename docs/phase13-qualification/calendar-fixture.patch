@@ -1,0 +1,12 @@
+diff --git a/seed-queues.py b/seed-queues.py
+--- a/seed-queues.py
++++ b/seed-queues.py
+@@ -29,7 +29,7 @@ with SessionLocal.begin() as db:
+     db.add(sync)
+     db.flush()
+     enqueue_sync_job(db, sync)
+-    url = "https://inpass.imt-atlantique.fr/passcal/getics?login=queue&check=" + "a" * 32
++    url = "https://inpass.imt-atlantique.fr/passcal/getics?login=queue%40imta.fr&check=" + "a" * 32
+     db.add(CalendarSubscription(
+         account_id=account.id, encrypted_url=cipher.encrypt(url, context=f"calendar-feed:{account.id}"),
+         url_digest=hashlib.sha256(url.encode()).hexdigest(), account_hint="queue@example.test",

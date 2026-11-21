@@ -22,3 +22,11 @@ Dans `calendar_feed.py:630–694`, cette erreur intervient avant la résolution 
 Le changement de login a été testé en mémoire uniquement. Le support, le validateur et les assertions restent identiques à ceux de l’essai. Le contrôle exige toujours `last_status=success` et le scénario impose un délai strictement inférieur à 120 s depuis le repère précédant le démarrage des workers. Le parcours complet reste à qualifier.
 
 Les preuves locales sont dans `tmp/phase13-qualification-3a044b6/`. `image.sha256` et `evidence.sha256` ont été revérifiés après l’arrêt. La copie de préparation et le disque temporaire ont été supprimés. L’ISO et les preuves sont conservés. Aucun accès à CT105 ni aux portails réels, aucune CI distante et aucun déploiement.
+
+## Correction du support local depuis `d101d1e`
+
+La copie extraite de l’ISO dans `tmp/phase13-qualification-d101d1e/support/` contient `login=queue%40imta.fr` dans `seed-queues.py`. La comparaison des manifestes de la copie avant et après application du [correctif](calendar-fixture.patch) identifie ce seul fichier modifié. L’ISO et l’archive embarquée ont conservé leurs empreintes.
+
+Le contrôle local a vérifié l’archive 0029 contre le manifeste de l’ISO et comparé `calendar_feed.py` octet pour octet au commit `39b9e2e`. `validate_feed_url`, chargé depuis ce fichier, renvoie `CALENDAR_URL_INVALID` avec la fixture d’origine et accepte l’URL corrigée sous sa forme canonique pour `queue@example.test`. Les cinq tests locaux de journalisation passent, y compris le refus d’un statut métier `error` et la limite qui accepte 119 s et refuse 120 s. `queues.sh` et `assertions.sh` conservent leurs empreintes d’origine.
+
+La copie est prête pour une qualification distincte, soumise à autorisation explicite. Le parcours complet, le statut métier en VM et le temps de reprise réel restent à mesurer. [Reproduction locale](README.md#corriger-la-fixture-calendrier-sur-une-copie-de-liso).

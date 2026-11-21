@@ -31,3 +31,36 @@ BOTNOTE_QUALIFICATION_SUPPORT="$staging" python3 "$delivery/check_assertion_logg
 ```
 
 La copie contient les scripts à intégrer dans une nouvelle image de recette. Le support et les preuves de l’essai précédent sont conservés. Cette préparation couvre l’application du correctif, la syntaxe des scripts et les tests locaux de journalisation. L’empaquetage et l’exécution en VM attendent l’autorisation explicite de l’essai. La mise en service reste une décision distincte.
+
+## Corriger la fixture calendrier sur une copie de l’ISO
+
+Depuis la racine du dépôt, vérifier l’ISO conservé, extraire une copie privée et vérifier la provenance du validateur 0029 avant de l’exécuter.
+
+```sh
+set -eu
+umask 077
+repo=$PWD
+evidence=$repo/tmp/phase13-qualification-3a044b6
+delivery=$repo/docs/phase13-qualification
+work=$(mktemp -d "$repo/tmp/phase13-calendar.XXXXXX")
+mkdir "$work/support" "$work/sealed"
+(cd "$evidence" && shasum -a 256 --status -c image.sha256)
+bsdtar -xf "$evidence/qualification-seed.iso" -C "$work/support"
+(cd "$work/support" && shasum -a 256 --status -c "$evidence/scripts.sha256")
+(
+    cd "$work/sealed"
+    bsdtar -xf "$work/support/payload.tar" sources.sha256 source-39b9e2e.tar.gz
+    rg '  (\./)?source-39b9e2e\.tar\.gz$' sources.sha256 > source-0029.sha256
+    shasum -a 256 --status -c source-0029.sha256
+    bsdtar -xOf source-39b9e2e.tar.gz backend/app/services/calendar_feed.py > calendar_feed.py
+)
+git show 39b9e2e:backend/app/services/calendar_feed.py > "$work/sealed/calendar_feed.git.py"
+cmp "$work/sealed/calendar_feed.py" "$work/sealed/calendar_feed.git.py"
+(
+    cd "$work/support"
+    GIT_CEILING_DIRECTORIES="$work" git apply --no-index --check "$delivery/calendar-fixture.patch"
+    GIT_CEILING_DIRECTORIES="$work" git apply --no-index "$delivery/calendar-fixture.patch"
+)
+python3 -B "$delivery/check_calendar_fixture.py" "$work/support/seed-queues.py" "$work/sealed/calendar_feed.py"
+BOTNOTE_QUALIFICATION_SUPPORT="$work/support" python3 -B "$delivery/check_assertion_logging.py" -q
+```

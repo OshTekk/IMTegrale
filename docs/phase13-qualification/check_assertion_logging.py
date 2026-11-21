@@ -25,7 +25,9 @@ sql() {
         *sync_requests*)
             if test "$mode" = sync-failure; then printf 'failed\n'; else printf 'succeeded\n'; fi
             ;;
-        *last_status*) printf 'success\n' ;;
+        *last_status*)
+            if test "$mode" = calendar-failure; then printf 'error\n'; else printf 'success\n'; fi
+            ;;
         *calendar_events*) printf '1\n' ;;
         *notification_outbox*) printf '2\n' ;;
         *"status='queued'"*) printf '0\n' ;;
@@ -94,6 +96,7 @@ class AssertionLoggingTest(unittest.TestCase):
     def test_failure_names_first_assertion_and_blocks_terminal_marker(self):
         for mode, identifier, status in [
             ("sync-failure", "sync.request-succeeded", 1),
+            ("calendar-failure", "calendar.subscription-succeeded", 1),
             ("sql-error", "jobs.succeeded-once", 7),
             ("deadline", "jobs.succeeded-once", 1),
             ("duplicate", "outbox.telegram-after-scheduler", 1),
@@ -106,6 +109,16 @@ class AssertionLoggingTest(unittest.TestCase):
                 self.assertNotIn(f"BOTNOTE_ASSERT_PASS id=restore.{identifier}\n", result.stdout)
                 self.assertIn(f"BOTNOTE_ASSERT_FAIL id=restore.{identifier} exit={status}\n", result.stderr)
                 self.assertNotIn("BOTNOTE_0029_QUEUES_OK", result.stdout)
+
+    def test_restore_budget_excludes_120_seconds(self):
+        result = subprocess.run(
+            ["bash", "-eu", "-c", 'source "$1/assertions.sh"\n'
+             'SECONDS=119\nwithin_restore_budget 0\n'
+             'SECONDS=120\nif within_restore_budget 0; then exit 1; fi',
+             "bash", str(SUPPORT)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_python_logs_errors_without_exposing_exception_contents(self):
         result = subprocess.run(
