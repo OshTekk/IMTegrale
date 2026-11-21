@@ -1,15 +1,37 @@
-# Phase 1.3 — Protocole de qualification locale sur données synthétiques
+# Phase 1.3 — Décision de mise en service
 
-**Mise en service en attente.** La décision `4be805e2b1c7d1b43b197e27eb673a36bc0f613e` reconnaît la qualification synthétique historique. Ce protocole transforme les preuves manquantes recensées dans `cebd456` en contrôles à exécuter. Une réussite locale laisse la décision de mise en service en attente.
+**NO-GO à ce stade.** La qualification VM hors ligne est acquise pour les artefacts scellés `39b9e2e` (0029) et `0b48fe671913110a8701d79705599e320d3afc8e` (0032). La mise en service reste suspendue à la vérification du point de départ réel, à la qualification des écarts avec la cible et à la démonstration d’un retour arrière à partir de sa sauvegarde. La décision finale reste à prendre une fois les preuves ci-dessous réunies.
 
-## Préparation
+Cette décision est préparée depuis `d59869866efdefb805ba21da5f8cc72974723f57`. `STATE.md` documente `39b9e2e` et le schéma 0029 comme dernier état de production connu. [État du projet](../../STATE.md) · [Compte rendu VM](../phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212)
+
+## Preuves acquises en VM hors ligne
+
+- Le troisième démarrage sur Debian ARM64 sans interface réseau externe a validé la trajectoire 0029 → 0030 → 0031 → 0032, la concordance du témoin et les contrats SQL. Le dump scellé a été restauré sur un second cluster en 0029 et le web 0029 a redémarré. Les files ont repris en **6 s** (seuil **< 120 s**) et la restauration globale en **8 s** (seuil **≤ 300 s**). Le statut métier calendrier était `success`. Telegram a produit un seul effet, y compris après démarrage du scheduler, avec un rapprochement rejouable de 1 puis 0 mise à jour.
+- L’admission 0032 a validé le refus IPv4/IPv6 côté web, PostgreSQL sur socket Unix, les clés natives systemd et les trois cas mTLS. Le HTTP 202 a pris **116 ms** (seuil **≤ 5 s**) avec un job chiffré et sans session ni appel portail avant la reprise du worker. L’import PASS HTML4.0 et la reprise HUB/CAS ont utilisé les doublures locales. Le lien du ticket au navigateur, son usage unique, le refus sûr HTTP 503 sans clé publique, le maintien de la session existante, le contrôle CSRF et le retour au HTTP 202 ont été vérifiés. Les réglages de capture étaient absents du web et du worker et aucun fichier de capture n’a été écrit.
+- Le lanceur et la vérification du journal ont terminé avec le code 0. Le nettoyage hôte a relevé zéro processus QEMU et zéro overlay. Les empreintes de l’ISO final et de son dossier de preuve ont été revérifiées localement lors de la préparation de cette décision. [Compte rendu VM](../phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212)
+
+## Critères de levée du NO-GO
+
+| Contrôle en attente | Preuve requise pour la décision |
+| --- | --- |
+| Identité du point de départ et du candidat | Lors d’un contrôle cible autorisé en lecture seule, relever le SHA applicatif et le schéma Alembic effectifs et revoir la trajectoire si l’état constaté diffère de 0029. Relier SHA du candidat, SHA-256 de l’artefact exact, dépendances et configuration rendue expurgée à la recette. Garder `d4c6ac08e4dd8e7eda08d5d6a24150c526c301e5` dans son circuit 0029. |
+| Représentativité de la cible | Comparer architecture, plateforme, noyau, systemd, PostgreSQL, unités et drop-ins, identités, droits, sockets, filtrage, sorties worker et chaîne mTLS. Sur la configuration représentative retenue, requalifier les écarts pertinents et établir ensemble les preuves de cloisonnement web, socket Unix, mTLS, clés web/worker et refus HTTP 503 avec session préservée. Confirmer l’absence des deux réglages de capture et de fichiers produits. Un défaut `226/NAMESPACE` ou un écart pertinent sans preuve bloque le feu vert. |
+| Migration sur des données représentatives | Répéter la trajectoire identifiée sur un cluster isolé avec des données et files héritées représentatives, obtenues dans un cadre autorisé. Consigner l’ordre de quiescence et de reprise, les révisions et durées, la concordance des données et la validation des contrats 0032 (TAF, historique académique, scores, jobs et outbox). Vérifier les états métier et l’unicité des effets, y compris après reprise du scheduler. |
+| Sauvegarde et retour arrière | Associer le `pg_dump` pré-migration à l’artefact de départ, à PostgreSQL, au schéma, à l’heure et au SHA-256. Vérifier sa restauration sur un autre cluster avant mise en service et redémarrer le runtime compatible. Fixer le déclencheur de retour, le délai maximal et la perte admissible avant recette. Exiger zéro perte de l’état sauvegardé et consigner le traitement des écritures postérieures, le rapprochement des effets externes et la reprise sans doublon. Garder l’admission fermée si ces conditions échouent. |
+| Parcours et supervision | Dans un cadre explicitement autorisé, établir la compatibilité côté PASS HTML4.0, HUB et CAS et vérifier l’admission, l’import, le ticket et le CSRF sur le chemin représentatif. Convenir à l’avance des seuils et critères d’arrêt pour la migration, la latence HTTP, l’âge et la profondeur des files, la reprise, les erreurs et la restauration. Désigner les responsables de validation, de surveillance et du retour arrière. Le flux PASS structuré reste indéterminé. |
+
+Le feu vert exige une preuve datée par contrôle, la clôture des écarts bloquants et une décision explicite du responsable de mise en service. Les seuils du laboratoire servent de référence pour la recette cible. Aucun déploiement ni contrôle de production n’a été effectué pour préparer cette décision.
+
+## Protocole de qualification locale sur données synthétiques
+
+### Préparation
 
 1. Créer une VM Linux de test jetable avec systemd en PID 1, sans interface vers un réseau externe. Utiliser la console locale, un PostgreSQL dédié accessible par socket Unix et des doublures PASS, HUB, CAS et Telegram sur la boucle locale. Préparer hors ligne les dépendances et artefacts depuis les sources locales. Utiliser exclusivement des comptes, résultats, clés et certificats synthétiques.
 2. Vérifier avant tout démarrage l’identité de la VM et du cluster, les interfaces et routes IPv4/IPv6, le confinement des sorties et les URL effectives des doublures. Arrêter au premier écart ou si une destination reste indéterminée. Le périmètre exclut CT105, les portails réels, la recherche de reçus, la CI distante et tout déploiement.
 3. Distinguer le point de départ applicatif compatible 0029 du candidat `0b48fe671913110a8701d79705599e320d3afc8e`. Choisir le SHA 0029 à partir des sources locales et vérifier que son Alembic et son application sont compatibles avec le schéma 0029. Inscrire pour chacun SHA complet, empreinte SHA-256 de l’artefact, configuration rendue expurgée et dépendances. Les références historiques `7323bae31dfd2205b33062e0929523f99b1e6b61` et `7e8aa6455b0bd6a0def465aad60de692c782e9a3` diffèrent du candidat uniquement par `STATE.md`.
 4. Fixer avant l’essai les délais maximaux de migration, de reprise des files et de restauration ainsi que la perte admissible pour les écritures postérieures à la sauvegarde. Exiger zéro perte pour l’état sauvegardé, zéro duplication d’effet et zéro sortie externe. Consigner les seuils chiffrés et les conditions d’arrêt dans le dossier local.
 
-## Configuration cible
+### Configuration cible
 
 Sur une seule instance représentative, relever plateforme, architecture, noyau, systemd, PostgreSQL, unités effectives et drop-ins, identités et droits, sockets, filtrage réseau et chaîne mTLS. Comparer au profil cible disponible localement. Documenter chaque écart et son impact. Tout écart pertinent non requalifié ou profil cible incomplet laisse le contrôle correspondant en suspens.
 
@@ -21,7 +43,7 @@ Sur une seule instance représentative, relever plateforme, architecture, noyau,
 | Capture inactive | Vérifier l’absence de `BOTNOTE_ACADEMIC_ARCHIVE_DIR` et `BOTNOTE_ACADEMIC_ARCHIVE_RECIPIENT` dans les environnements effectifs des processus concernés. Comparer les emplacements d’écriture du bac à sable avant et après les parcours PASS/HUB et vérifier zéro fichier de capture. Toute activation relève d’une décision dédiée. |
 | Clé publique absente | Préparer une session synthétique valide, retirer la source de la clé publique et redémarrer le web. Vérifier HTTP 503 `IMT_LOGIN_KEY_UNAVAILABLE`, zéro nouveau job `imt_login` et aucun appel aux doublures. Vérifier l’accès au tableau de bord avec la session existante puis la déconnexion avec CSRF. Rétablir la clé synthétique et vérifier le retour à l’admission nominale. |
 
-## Migration 0029 → 0032
+### Migration 0029 → 0032
 
 1. Avec l’application de départ, créer une base au schéma 0029 avec comptes, résultats, profils de classement, jobs `sync` et `calendar` et notifications `telegram_new_notes`. Représenter au minimum des entrées en attente et terminées selon les états permis par chaque file. Relever les identifiants, états, tentatives, échéances et effets attendus ainsi que des comptages et empreintes logiques déterministes des données métier. Confirmer `alembic_version = 0029`.
 2. Fermer l’admission et couper l’activation du socket web, arrêter les planifications puis laisser finir ou ramener à un état récupérable les travaux en cours. Arrêter les services d’écriture, vérifier l’absence de transactions d’écriture et figer le témoin de comparaison. Faire un `pg_dump --format=custom` de cette seule base synthétique. Sceller le fichier par SHA-256 et lier son manifeste au SHA applicatif de départ, à PostgreSQL, au schéma 0029 et à l’heure de sauvegarde. Conserver le dump à part du cluster migré.
@@ -37,14 +59,14 @@ Sur une seule instance représentative, relever plateforme, architecture, noyau,
 
 5. Démarrer le web avec admission réservée à la recette, puis les workers et enfin le scheduler après vérification de santé et des effets des files. Commencer le parcours de connexion avec le worker sync arrêté. Attendre HTTP 202, demande chiffrée, absence de session et zéro appel portail jusqu’à la reprise. Démarrer le worker, observer l’import PASS HTML4.0 et la reprise HUB/CAS, puis vérifier le refus du ticket depuis un autre navigateur, son usage unique et les refus CSRF. Vérifier la reprise des jobs et de l’outbox hérités selon leurs états, avec un seul effet par entrée due dans les doublures. Relever l’âge et la profondeur des files, les tentatives, les délais d’admission et de reprise, et les erreurs. Arrêter sur divergence, duplication ou seuil dépassé. Le flux PASS structuré autorisé reste indéterminé.
 
-## Restauration isolée
+### Restauration isolée
 
 1. Après la sauvegarde, introduire sur le cluster migré des écritures synthétiques repérables dans un registre horodaté, dont une écriture métier et des entrées propres à 0032. Simuler un déclencheur de retour, par exemple un arrêt de recette sur dépassement du délai de reprise. Fermer l’admission, arrêter planifications et workers, relever le déclencheur et démarrer le chronométrage.
 2. Initialiser un **autre cluster PostgreSQL** vide, avec répertoire, socket et identité distincts. Vérifier son isolation, l’empreinte de la sauvegarde et l’identité de l’artefact 0029 avant toute restauration. Restaurer le dump avec `pg_restore --exit-on-error` dans une base vide du nouveau cluster, avec les rôles synthétiques nécessaires. Vérifier `alembic_version = 0029` et comparer données et files au témoin pré-migration avant de relancer l’application. Le retour Alembic supprime des données au passage de 0032, 0031 et 0030. Le test de reprise utilise la sauvegarde scellée.
 3. Garder les consommateurs arrêtés pendant le rapprochement du registre post-sauvegarde avec les lignes restaurées et les effets observés. Pour chaque écriture, documenter la perte simulée admise ou le traitement compatible 0029 et son contrôle d’idempotence. Traiter les entrées restaurées dont l’effet a déjà eu lieu avant de relancer les consommateurs. Si un effet ne peut pas être rapproché, si une écriture à préserver ne peut être rejouée ou si la perte excède le seuil, garder l’admission fermée et déclarer l’échec.
 4. Démarrer la version applicative de départ pointée exclusivement vers ce cluster. Vérifier la santé, PostgreSQL par socket Unix et un parcours de recette via les doublures. Reprendre les files et contrôler les effets par identifiant, y compris l’absence de duplication après rapprochement. Arrêter le chronomètre au dernier contrôle réussi. Garder l’admission fermée et déclarer l’échec si une vérification échoue ou si la durée dépasse le seuil.
 
-## Dossier de qualification
+### Dossier de qualification
 
 - Conserver localement le manifeste, les empreintes, la matrice des écarts, les seuils fixés avant essai et, pour chaque contrôle, l’attendu, l’observation horodatée, la preuve expurgée et le statut `PASS`, `ÉCHEC` ou `NON EXÉCUTÉ`. Un résultat manquant ou un écart bloquant laisse la qualification locale en attente.
 - Conserver comme référence le dossier historique `49b5eb79f0f15162974dac50968983225d54d3eb` et la décision consultable par `git show 4be805e:docs/decisions/phase-1.3.md`. Les journaux `tmp/phase13-imt-login/linux-kernel-final.log` et `tmp/phase13-systemd-credentials/vm-proof.log` documentent respectivement le refus réseau avec clés préchargées et le montage natif en VM. `tmp/phase13-imt-login/migration-roundtrip.log` couvre 0031 ↔ 0032. L’empreinte historique SHA-256 de `vm-proof.log` est `0b39807eefc9f54232655c179bf9b6494e4946f5b5f0fe93f6adb8129431dcae`.

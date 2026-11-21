@@ -36,6 +36,6 @@
 
 ## Prochain jalon
 
-- Phase 1.3. Décision de mise en service ouverte après qualification de la VM hors ligne.
+- Phase 1.3. [Décision préparée](docs/decisions/phase-1.3-mise-en-service.md), NO-GO jusqu’aux preuves cible. Vérifier l’état effectif en lecture seule dans un cadre autorisé, qualifier les écarts, valider la migration représentative et la restauration du dump isolé, puis convenir de la recette et des seuils d’arrêt.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
