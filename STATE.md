@@ -36,6 +36,6 @@
 
 ## Prochain jalon
 
-- Phase 1.3. [Décision préparée](docs/decisions/phase-1.3-mise-en-service.md), [matrice VM/cible](docs/decisions/phase-1.3-ecarts-cible.md) et [fiche de collecte](docs/decisions/phase-1.3-collecte-preuves-cible.md) préparée depuis `942c54c`. NO-GO, 12 contrôles non exécutés. Dans un cadre autorisé, relever l’état effectif en lecture seule, requalifier les écarts, valider la migration représentative et la restauration isolée, puis statuer sur les preuves datées.
+- Phase 1.3. [Décision](docs/decisions/phase-1.3-mise-en-service.md), [matrice VM/cible](docs/decisions/phase-1.3-ecarts-cible.md), [fiche de collecte](docs/decisions/phase-1.3-collecte-preuves-cible.md) livrée en `ac6d294` et [dossier de recette isolée](docs/decisions/phase-1.3-recette-isolee.md) préparé depuis ce commit. NO-GO, 12 contrôles non exécutés et 9 décisions de seuil ou de déclenchement à approuver. Prochain jalon autorisé après approbation et désignation des responsables : recette synthétique isolée, puis collecte cible en lecture seule dans un cadre distinct.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
