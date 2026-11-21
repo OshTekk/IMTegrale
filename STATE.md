@@ -1,4 +1,4 @@
-# STATE — 20 novembre 2026
+# STATE — 21 novembre 2026
 
 ## État actuel et commits certifiés
 
@@ -13,6 +13,7 @@
 - Web 0032, PostgreSQL Unix et refus noyau IPv4/IPv6 vérifiés. Sondes mTLS, clés natives et parcours 503/202, ticket et CSRF préparés, non atteints dans cet essai. Nettoyage invité et hôte vérifié, zéro processus QEMU et zéro disque temporaire. Revue de la preuve PASS. Voir `tmp/phase13-qualification-66162ab/RESULTAT.md`.
 - Reprise Phase 1.3 depuis `343058e`. [Correctif de journalisation](docs/phase13-qualification/README.md) préparé sur une copie locale du support. Contrôles nommés avec début et résultat, tests locaux sans services ni réseau, seuil de reprise 120 s conservé.
 - Correctif PASS et COMPETENCES `51c66c1`, reviewer PASS, Ruff PASS, 102 tests ciblés et 1 307 backend PASS. PostgreSQL 15 sur socket Unix, 137 PASS et 2 baselines opt-in ignorées, nettoyage vérifié. Fixtures dans `tests/fixtures/golden/` et journaux dans `tmp/phase13-pass-regression/`.
+- Phase 1.3, unique essai VM hors ligne depuis `3a044b6`. Les deux jobs restaurés réussissent en une tentative, mais `restore.calendar.subscription-succeeded` échoue. Un envoi Telegram et rapprochement 1 puis 0 vérifiés. Reprise terminale, contrôle après scheduler et admission 0032 non atteints. Extinction et nettoyage vérifiés. Voir [le compte rendu](docs/phase13-qualification/RESULTAT.md).
 
 ## Pièges et invariants
 
@@ -26,9 +27,10 @@
 - Capture académique inactive par défaut. Tout rejeu demeure isolé, avec accès aux seules captures chiffrées admissibles et aux clés autorisées.
 - PCT, W17, CI et Linux composants à 3/3, livraison à 9/9. Préserver les essais et les budgets historiques. Avant une mise en service, vérifier le dump et sa restauration isolée.
 - Aucun push direct sur main, force-push, écriture destructive en production ou exposition de secrets ou d’artefacts privés. Garder Actions désactivées hors qualification autorisée et arrêter les ressources synthétiques.
+- Le job calendrier 0029 peut être `succeeded` sans succès de l’abonnement. Garder le contrôle du statut métier et la borne stricte de reprise de 120 s.
 
 ## Prochain jalon
 
-- La Phase 1.3 et la décision de mise en service restent ouvertes. Attendre un essai VM explicitement autorisé pour empaqueter la copie instrumentée et relever les preuves finales des files, de Telegram et de l’admission 0032.
+- Phase 1.3. Diagnostiquer localement le statut calendrier 0029 à partir des preuves et de la source scellée. Toute nouvelle exécution VM nécessite une autorisation explicite. Décision de mise en service ouverte.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
