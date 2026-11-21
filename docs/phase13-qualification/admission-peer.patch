@@ -1,0 +1,30 @@
+--- a/app-client.py
++++ b/app-client.py
+@@ -5,7 +5,6 @@
+ import sys
+ from time import monotonic, sleep
+
+-import psycopg
+ import requests
+
+ from assertions import assertion, require
+@@ -52,8 +51,17 @@
+
+
+ def query(statement):
+-    with psycopg.connect(host=socket_dir, dbname="botnote_test", user="postgres") as db:
+-        return db.execute(statement).fetchone()[0]
++    # The test cluster requires the postgres OS identity for peer authentication.
++    output = subprocess.check_output(
++        [
++            "runuser", "-u", "postgres", "--", "/usr/lib/postgresql/15/bin/psql",
++            "-XqAtw", "-v", "ON_ERROR_STOP=1", "-h", socket_dir, "-U", "postgres",
++            "-d", "botnote_test", "-c", f"SELECT to_json(result.value) FROM ({statement}) AS result(value)",
++        ],
++        text=True,
++        timeout=5,
++    )
++    return json.loads(output)
+
+
+ with browser() as client:

@@ -30,3 +30,33 @@ La copie extraite de l’ISO dans `tmp/phase13-qualification-d101d1e/support/` c
 Le contrôle local a vérifié l’archive 0029 contre le manifeste de l’ISO et comparé `calendar_feed.py` octet pour octet au commit `39b9e2e`. `validate_feed_url`, chargé depuis ce fichier, renvoie `CALENDAR_URL_INVALID` avec la fixture d’origine et accepte l’URL corrigée sous sa forme canonique pour `queue@example.test`. Les cinq tests locaux de journalisation passent, y compris le refus d’un statut métier `error` et la limite qui accepte 119 s et refuse 120 s. `queues.sh` et `assertions.sh` conservent leurs empreintes d’origine.
 
 La copie est prête pour une qualification distincte, soumise à autorisation explicite. Le parcours complet, le statut métier en VM et le temps de reprise réel restent à mesurer. [Reproduction locale](README.md#corriger-la-fixture-calendrier-sur-une-copie-de-liso).
+
+## Qualification VM hors ligne depuis `da01212`
+
+Les traces sont dans `tmp/phase13-qualification-da01212/`. Chaque démarrage a utilisé un overlay neuf sur la même image Debian ARM64. QEMU a été lancé avec `-nic none`. Les runtimes scellés sont issus de `39b9e2e` pour 0029 et de `0b48fe6` pour 0032.
+
+Les deux premiers ISO ont été créés à partir de `tmp/phase13-qualification-d101d1e/support/`. Avant chaque démarrage, l’image a été extraite et comparée au support. L’inventaire et les 18 SHA-256 correspondent au manifeste `corrected-support.sha256`. Les descripteurs ISO9660 et Joliet portent le label `CIDATA`. Le validateur calendrier 0029 scellé et les cinq tests locaux passent.
+
+Le premier démarrage, de 06:49:45 à 06:53:56 UTC le 21 novembre 2026, a atteint la migration 0032 et la comparaison du témoin. Il s’est arrêté lorsque `postgres` a tenté de lire `sql-contracts.py` en mode `0600` dans l’ISO. Le journal série indique `Permission denied` à la ligne 3193, puis le nettoyage invité et l’extinction à la ligne 3366. Le contrôle hôte confirme zéro processus QEMU, zéro overlay et les entrées de la VM inchangées. SHA-256 du premier ISO `4f739b8223522346bd14a789ed21605764536620619342738892d92c7ed6aff9`.
+
+Le second média reprend les modes du média historique, avec `sql-contracts.py` en `0644` et `payload.tar` en `0600`. Le contrôle des modes a été effectué sur l’ISO final. La préparation a utilisé une copie privée temporaire qui a été supprimée avant le démarrage. SHA-256 du second ISO `65b20be5f42faa8e392a1b1692e26026a8461d79fffbec03ba08233ff76ecb9a`.
+
+Ce second démarrage, de 06:54:47 à 06:59:12 UTC, a validé les contrats SQL, la restauration 0029 sur un cluster distinct et le redémarrage web. L’assertion SQL donne `last_status=success` pour l’abonnement calendrier à la ligne 3318. Les files reprennent en 5 s (ligne 3357) et la restauration globale prend 9 s (ligne 3367). L’unique envoi Telegram, le rapprochement en 1 puis 0 écriture et les états terminaux après démarrage du scheduler sont vérifiés. Les trois cas mTLS passent aux lignes 3416, 3427 et 3428.
+
+L’admission HTTP s’arrête avant le premier POST. La sonde `app-client.py` tourne sous root et demande une connexion sous le rôle PostgreSQL `postgres`, que le cluster local configuré en `peer` refuse à la ligne 3438. Le journal atteste ensuite le nettoyage des services, l’arrêt des deux clusters et l’extinction à la ligne 3648. Le contrôle hôte confirme zéro processus QEMU, zéro overlay et la suppression du répertoire de préparation.
+
+Le troisième ISO est dérivé d’une copie du même support. Le [correctif de la sonde d’admission](admission-peer.patch) exécute ses lectures SQL sous l’identité système `postgres` avec `runuser` et `psql`, sur le socket existant. Le cluster conserve son authentification `peer`. Les requêtes et assertions métier sont conservées. Le contrôle d’inventaire confirme que seul `app-client.py` diffère du support fourni et vérifie les 18 fichiers extraits contre le manifeste de cette copie. SHA-256 du troisième ISO `386380be050c2b22ebf46eee35777f517c93b8cb5700ecc31b2f65e8c6790235`. Le test local sur PostgreSQL 15 vérifie le refus d’une identité incohérente, les retours entiers et JSON et la remontée des erreurs SQL.
+
+La qualification complète passe sur ce troisième démarrage, de 07:00:34 à 07:04:57 UTC. Les lignes ci-dessous renvoient au fichier `admission-peer/serial.log`.
+
+| Contrôle | Preuve |
+| --- | --- |
+| Isolation et migration | Ligne 943. Seule `lo`, tables de routage IPv4 et IPv6 vides. Lignes 3216 à 3242. Migrations 0030 à 0032, témoin et contrats TAF, publication académique, jobs et outbox. |
+| Restauration 0029 | Lignes 3308 à 3366. Cluster distinct, empreinte du dump, témoin, deux rejeux de la note et web restauré. Ligne 3430. Restauration globale en **8 s**. |
+| Reprise des files | Ligne 3381. La requête `SELECT last_status FROM calendar_subscriptions` donne `success`. Ligne 3420. Reprise en **6 s**, strictement sous 120 s depuis le repère précédant le démarrage des workers. Un export PASS, une récupération calendrier et un événement. Les deux jobs ont réussi en une tentative. |
+| Telegram | Lignes 3304, 3330 et 3389 à 3398. Un seul envoi synthétique, rapprochement SQL en 1 puis 0 mise à jour, compteur toujours à 1 après démarrage du scheduler et deux états terminaux attendus. |
+| Admission 0032 | Lignes 3479 à 3516. Certificat de confiance accepté, certificats absent et non approuvé refusés avant HTTP. HTTP 202 en **116 ms**, job chiffré, zéro session et zéro appel portail à l’admission. |
+| Import et session 0032 | Lignes 3519 à 3548. Import PASS HTML4.0 avec CAS/HUB, session en **1,058 s**, ticket lié au navigateur et rejeu refusé. Lignes 3549 à 3659. Contrôles des clés natives et des services, HTTP 503 en l’absence de clé publique, tableau de bord accessible, déconnexion protégée par CSRF, HTTP 202 après rétablissement et marqueur final `BOTNOTE_0032_ADMISSION_QUALIFIED`. |
+| Arrêt et nettoyage | Lignes 3665, 3670, 3808 et 3810. Nettoyage applicatif et PostgreSQL, extinction invitée et suppression du disque temporaire. `admission-peer/host-cleanup.txt` confirme zéro processus QEMU, zéro overlay, suppression de la préparation et empreintes de la base et du lanceur inchangées. |
+
+Le lanceur et la vérification du journal sortent chacun avec le code 0. Les trois manifestes d’ISO et de preuves ont été revérifiés après extinction. SHA-256 du manifeste `admission-peer/evidence.sha256` `7bdce41a6cca4c6438216b314314e417fa28687042e12228093672d4348698eb`. L’essai portait sur une VM synthétique hors ligne, avec ses portails simulés en boucle locale.

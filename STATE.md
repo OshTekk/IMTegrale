@@ -17,6 +17,7 @@
 - Analyse locale depuis `99cb8ec`. L’URL calendrier de la fixture embarquée déclenche `CALENDAR_URL_INVALID` dans le validateur 0029 scellé. `queue@imta.fr` passe ce contrôle local pour le compte synthétique. Le statut SQL réel de la VM demeure inconnu. Voir [le diagnostic](docs/phase13-qualification/RESULTAT.md#diagnostic-local-depuis-99cb8ec).
 - Reprise depuis `d101d1e`. Copie du support sous `tmp/phase13-qualification-d101d1e/support/`, avec seul `seed-queues.py` modifié pour encoder `queue%40imta.fr`. Validateur 0029 scellé PASS après rejet de l’original, cinq tests locaux PASS. Voir [la correction locale](docs/phase13-qualification/RESULTAT.md#correction-du-support-local-depuis-d101d1e).
 - Recontrôle depuis `c1aaa84`. Inventaire et SHA-256 des 18 fichiers conformes. ISO historique vérifié et correctif reproduit depuis son extraction, seul `seed-queues.py` diffère. Validateur 0029 scellé et cinq tests locaux PASS. Qualification VM en attente d’autorisation explicite.
+- Qualification VM hors ligne autorisée depuis `da01212`. Dernier démarrage PASS, `last_status=success`, reprise des files en 6 s, restauration globale en 8 s et admission 0032 qualifiée. Zéro processus QEMU et zéro overlay après extinction. [Compte rendu et preuves](docs/phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212).
 
 ## Pièges et invariants
 
@@ -31,9 +32,10 @@
 - PCT, W17, CI et Linux composants à 3/3, livraison à 9/9. Préserver les essais et les budgets historiques. Avant une mise en service, vérifier le dump et sa restauration isolée.
 - Aucun push direct sur main, force-push, écriture destructive en production ou exposition de secrets ou d’artefacts privés. Garder Actions désactivées hors qualification autorisée et arrêter les ressources synthétiques.
 - Le job calendrier 0029 peut être `succeeded` sans succès de l’abonnement. Garder le contrôle du statut métier et la borne stricte de reprise de 120 s.
+- Contrôler les modes dans l’ISO final. `sql-contracts.py` doit être lisible par `postgres`. La sonde d’admission doit exécuter ses requêtes sous l’identité système `postgres` pour conserver l’authentification locale `peer`.
 
 ## Prochain jalon
 
-- Phase 1.3. Lors d’une reprise explicitement autorisée, intégrer la copie corrigée à un nouvel ISO et vérifier la reprise complète avec `last_status=success` et un délai strictement inférieur à 120 s. Décision de mise en service ouverte.
+- Phase 1.3. Décision de mise en service ouverte après qualification de la VM hors ligne.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
