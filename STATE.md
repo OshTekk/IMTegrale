@@ -16,6 +16,7 @@
 - Phase 1.3, unique essai VM hors ligne depuis `3a044b6`. Les deux jobs restaurés réussissent en une tentative, mais `restore.calendar.subscription-succeeded` échoue. Un envoi Telegram et rapprochement 1 puis 0 vérifiés. Reprise terminale, contrôle après scheduler et admission 0032 non atteints. Extinction et nettoyage vérifiés. Voir [le compte rendu](docs/phase13-qualification/RESULTAT.md).
 - Analyse locale depuis `99cb8ec`. L’URL calendrier de la fixture embarquée déclenche `CALENDAR_URL_INVALID` dans le validateur 0029 scellé. `queue@imta.fr` passe ce contrôle local pour le compte synthétique. Le statut SQL réel de la VM demeure inconnu. Voir [le diagnostic](docs/phase13-qualification/RESULTAT.md#diagnostic-local-depuis-99cb8ec).
 - Reprise depuis `d101d1e`. Copie du support sous `tmp/phase13-qualification-d101d1e/support/`, avec seul `seed-queues.py` modifié pour encoder `queue%40imta.fr`. Validateur 0029 scellé PASS après rejet de l’original, cinq tests locaux PASS. Voir [la correction locale](docs/phase13-qualification/RESULTAT.md#correction-du-support-local-depuis-d101d1e).
+- Recontrôle depuis `c1aaa84`. Inventaire et SHA-256 des 18 fichiers conformes. ISO historique vérifié et correctif reproduit depuis son extraction, seul `seed-queues.py` diffère. Validateur 0029 scellé et cinq tests locaux PASS. Qualification VM en attente d’autorisation explicite.
 
 ## Pièges et invariants
 
