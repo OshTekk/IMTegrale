@@ -97,8 +97,8 @@
   color: var(--ink);
 }
 
-.results-source-list time::before {
-  content: "· ";
+.results-source-publication {
+  flex-basis: 100%;
 }
 
 .results-tabs {

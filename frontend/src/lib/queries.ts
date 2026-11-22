@@ -497,6 +497,8 @@ export function useLeaderboard(
           throwOnError: throwOnApiError,
         }),
       ),
+    placeholderData: (previous, previousQuery) =>
+      previous?.state === "active" && previousQuery?.queryKey[1] === accountId ? previous : undefined,
     staleTime: 0,
     gcTime: 0,
     refetchInterval: 10_000,

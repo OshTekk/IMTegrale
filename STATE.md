@@ -2,12 +2,13 @@
 
 ## État actuel et commits certifiés
 
-- Branche `codex/phase2-results`, reprise depuis `e5c6347`. Le propriétaire autorise les tests locaux et les recettes synthétiques isolées dans [AGENTS.md](AGENTS.md). Les seuils S01 à S09 et les fixtures sont dans le [manifeste](docs/decisions/phase-1.3-fiche-approbation-recette-isolee.md).
+- Branche `codex/phase2-results`, revue Phase 2 reprise depuis `b9cf860`. Le propriétaire autorise les tests locaux et les recettes synthétiques isolées dans [AGENTS.md](AGENTS.md). Les seuils S01 à S09 et les fixtures sont dans le [manifeste](docs/decisions/phase-1.3-fiche-approbation-recette-isolee.md).
 - Phase 1.3, un seul essai VM hors réseau. Support historique à 31/31, reprise en 7 s, retour en 10 s, HTTP 202 en 361 ms. Extinction et nettoyage vérifiés. Recette S01 à S09 partielle, avec cinq parcours S02, observation S03 et simulation S09 encore à démontrer. [Preuves VM](docs/phase13-qualification/RESULTAT.md#essai-isolé-depuis-e5c6347).
 - PASS et COMPÉTENCES corrigés dans `51c66c1`, reviewer PASS historique. Sur `e5c6347`, 1 309 tests backend, 137 PostgreSQL et 30 Chromium PASS. [Vérifications académiques](docs/phase13-qualification/RESULTAT.md#régressions-sur-e5c6347).
 - Résultats et contrat OpenAPI `3a4dded`. [Qualification Résultats](docs/phase2-results/RESULTAT.md).
 - Rang du propriétaire et note cible `c5245c4`, reviewer PASS historique. [Qualification Classement](docs/phase2-leaderboard/RESULTAT.md).
 - PWA et SWR par compte `a9fedc5`, reviewer PASS historique. p95 à chaud 48,2 ms sur 30 clics et p95 à froid 392,8 ms sur cinq démarrages. [Qualification PWA](docs/phase2-pwa/RESULTAT.md).
+- Phase 2 UI, commit de cette mise à jour, reviewer PASS. 53 scénarios Chromium synthétiques, 206 Vitest, 1 309 tests backend et quatre captures inspectées. Contrat OpenAPI à diff nul. PWA au p95 de 48,7 ms à chaud sur 30 clics et de 481,8 ms à froid sur cinq démarrages. [Qualification](docs/phase2-ui/RESULTAT.md).
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 
 ## Pièges et invariants
@@ -17,11 +18,12 @@
 - Le dashboard et le PDF lisent les dates de publication. Le journal académique fournit le statut COMPÉTENCES. La date du dernier lot complet sert aux vérifications métier.
 - La ligne du propriétaire est couverte en GPA et en moyenne via API, worker et PostgreSQL. Le rang dense est calculé après le filtre campus et avant le filtre TAF. La simulation exige une empreinte du schéma 0033 qui lie les UE privées au score publié.
 - Les DTO Résultats et les fixtures Playwright suivent OpenAPI. Le service worker précache la coque publique. Les données académiques restent en mémoire sous la clé du compte. Un changement de session purge les requêtes privées.
+- L’état d’import et l’âge de la dernière publication sont affichés séparément. Le classement conserve le focus du filtre sans afficher les lignes précédentes pendant la requête. La réponse tardive d’un compte ne réapparaît pas dans celui qui le remplace.
 - Capture académique inactive par défaut. Aucun accès à CT105 ni aux portails réels dans cette reprise. Zéro secret ou donnée personnelle dans Git. Garder les services et runners synthétiques arrêtés hors recette.
 - Le job calendrier 0029 peut réussir malgré un abonnement en erreur. Vérifier `last_status=success` et garder la borne de reprise stricte de 120 s. Contrôler les droits dans l’ISO final et exécuter les sondes PostgreSQL `peer` sous l’identité système `postgres`.
 
 ## Prochain jalon
 
-- Phase 2 Frontend / UI / UX. Reprendre les vues Résultats, Classement et PWA livrées, puis qualifier la cohérence des états et de la fraîcheur sur mobile et desktop, clavier et thèmes clair/sombre, avec données synthétiques. [ADR](ADR.md#phase-2--interface-classement-et-simulateur).
+- Achever la recette VM de la Phase 1.3 sur les scénarios encore ouverts, dans le budget restant.
 - Phase 3. `unattended-upgrades`, timer `systemd`, qualification des dépendances avec les Golden Fixtures, déploiement atomique et rollback sur dump vérifié sous quiescence.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.

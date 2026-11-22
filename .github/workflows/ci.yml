@@ -39,7 +39,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install
-        run: python -m pip install --disable-pip-version-check -e '.[dev]'
+        run: python -m pip install --disable-pip-version-check -c deploy/requirements.lock -e '.[dev]'
       - name: Lint
         run: ruff check backend scripts
       - name: Security static analysis

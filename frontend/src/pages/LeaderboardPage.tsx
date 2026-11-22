@@ -664,6 +664,7 @@ function TafWishesPanel({
 
 function ActiveLeaderboard({
   view,
+  isChangingFilters,
   metric,
   setMetric,
   campus,
@@ -676,6 +677,7 @@ function ActiveLeaderboard({
   onManage,
 }: {
   view: LeaderboardView;
+  isChangingFilters: boolean;
   metric: LeaderboardMetric;
   setMetric: (value: LeaderboardMetric) => void;
   campus: string;
@@ -687,7 +689,7 @@ function ActiveLeaderboard({
   onRules: () => void;
   onManage: () => void;
 }) {
-  const board = view.board;
+  const board = isChangingFilters ? null : view.board;
   return (
     <>
       <section className="leaderboard-toolbar">
@@ -729,7 +731,7 @@ function ActiveLeaderboard({
               onChange={(event) => setTafFilter(event.target.value === "all" ? null : (event.target.value as TafCode))}
             >
               <option value="all">Tous les TAF</option>
-              {(board?.taf_trends ?? []).map((trend) => (
+              {(view.board?.taf_trends ?? []).map((trend) => (
                 <option value={trend.code} key={trend.code}>
                   {trend.code} · {trend.name}
                 </option>
@@ -752,15 +754,8 @@ function ActiveLeaderboard({
         </div>
       </section>
 
-      {board ? (
-        <LeaderboardOwnerPanel board={board} />
-      ) : (
-        <section className="leaderboard-owner">
-          <h2>Ton rang</h2>
-          <p>Le classement nécessite un cursus et une promotion confirmés.</p>
-        </section>
-      )}
-      <section className="leaderboard-board">
+      <LeaderboardOwnerPanel board={board} isChangingFilters={isChangingFilters} />
+      <section className="leaderboard-board" hidden={isChangingFilters}>
         <header>
           <div>
             <span className="section-kicker">
@@ -896,10 +891,10 @@ function ActiveLeaderboard({
           </div>
         </header>
         <p className="taf-disclaimer" role="note">
-          {board?.taf_disclaimer}
+          {view.board?.taf_disclaimer}
         </p>
         <div className="taf-trends-grid">
-          {(board?.taf_trends ?? []).map((trend) => (
+          {(view.board?.taf_trends ?? []).map((trend) => (
             <article className={`taf-trend-card${tafFilter === trend.code ? " is-active" : ""}`} key={trend.code}>
               <button
                 className="taf-trend-select"
@@ -915,18 +910,20 @@ function ActiveLeaderboard({
                 <span className="taf-option-campus">{trend.campus}</span>
                 <span className="taf-trend-hint">Voir les participants</span>
               </button>
-              <dl className="taf-trend-counts">
-                {[
-                  ["V1", trend.v1_count],
-                  ["Top 3", trend.top3_count],
-                  ["Tout vœu", trend.any_count],
-                ].map(([label, count]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{count}</dd>
-                  </div>
-                ))}
-              </dl>
+              {isChangingFilters ? null : (
+                <dl className="taf-trend-counts">
+                  {[
+                    ["V1", trend.v1_count],
+                    ["Top 3", trend.top3_count],
+                    ["Tout vœu", trend.any_count],
+                  ].map(([label, count]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{count}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
             </article>
           ))}
         </div>
@@ -1194,6 +1191,7 @@ export function LeaderboardPage() {
           <ActiveLeaderboard
             key={accountId}
             view={view}
+            isChangingFilters={leaderboard.isPlaceholderData}
             metric={metric}
             setMetric={setMetric}
             campus={campusFilter}

@@ -50,6 +50,8 @@ export interface FakeAppState {
   tafWishSaves: Array<Record<string, unknown>>;
   tafWishes: Array<{ code: string; rank: number }>;
   leaderboardRequests: string[];
+  leaderboardDelayMs?: number;
+  leaderboardOwnerStale?: boolean;
   leaderboardProjectionFixture?: boolean;
   passAccessPurges: number;
   tokenCreates: Array<Record<string, unknown>>;
@@ -342,7 +344,7 @@ function syntheticLeaderboard(state: FakeAppState, requestUrl: URL): Leaderboard
     (selected &&
       (scope === "any" || (scope === "v1" && selected.rank === 1) || (scope === "top3" && selected.rank <= 3)));
   const projection = state.leaderboardProjectionFixture && metric === "average";
-  const ownerRank = projection ? 3 : 1;
+  const ownerRank = state.leaderboardOwnerStale ? null : projection ? 3 : 1;
   const timestamp = "2026-01-01T08:30:00Z";
   const peerEntries: NonNullable<LeaderboardResponse["board"]>["entries"] =
     projection && !taf && campus !== "brest"
@@ -359,7 +361,7 @@ function syntheticLeaderboard(state: FakeAppState, requestUrl: URL): Leaderboard
       official_name: "Étudiante Fictive",
       score: metric === "gpa" ? 3.8 : projection ? 14 : 15.2,
       verified_at: timestamp,
-      freshness: "current",
+      freshness: state.leaderboardOwnerStale ? "stale" : "current",
       is_self: true,
       taf_wishes: wishes,
     });
@@ -446,7 +448,9 @@ function syntheticLeaderboard(state: FakeAppState, requestUrl: URL): Leaderboard
       owner_rank:
         campus === "brest"
           ? { status: "campus_filtered", rank: null }
-          : { status: matches ? "ranked" : "taf_filtered", rank: ownerRank },
+          : ownerRank === null
+            ? { status: "stale", rank: null }
+            : { status: matches ? "ranked" : "taf_filtered", rank: ownerRank },
       simulation_ues: projection
         ? [
             { code: "SIT130", average: 12, credits: 2 },
@@ -475,11 +479,11 @@ function syntheticTafWishesResponse(state: FakeAppState) {
 }
 
 export const syntheticDashboard: Dashboard = {
-  generated_at: "2026-01-01T08:30:00Z",
+  generated_at: "2026-01-06T08:30:00Z",
   latest_event_id: 1,
   account: {
     ...account,
-    last_sync_at: "2026-01-01T08:30:00Z",
+    last_sync_at: "2026-01-06T08:30:00Z",
     last_sync_status: "success",
     last_sync_error: null,
     manual_sync: {
@@ -489,14 +493,14 @@ export const syntheticDashboard: Dashboard = {
       retry_after_seconds: 0,
       cooldown_until: null,
       active_until: null,
-      server_time: "2026-01-01T08:30:00Z",
+      server_time: "2026-01-06T08:30:00Z",
       last_request: null,
       pass_access: passAccess,
       sources: {
-        pass: { state: "fresh", refreshed_at: "2026-01-01T08:30:00Z" },
+        pass: { state: "fresh", refreshed_at: "2026-01-06T08:30:00Z" },
         competences: {
           state: "partial",
-          refreshed_at: "2026-01-01T08:30:00Z",
+          refreshed_at: "2026-01-05T08:30:00Z",
           accepted: 1,
           preserved: 1,
           invalid_credits: 1,
@@ -939,6 +943,7 @@ export async function installFakeAppApi(
     }
     if (url.pathname === "/api/v1/leaderboard" && request.method() === "GET") {
       state.leaderboardRequests.push(request.url());
+      await syntheticDelay(state.leaderboardDelayMs ?? 0);
       await json(route, syntheticLeaderboard(state, url));
       return;
     }

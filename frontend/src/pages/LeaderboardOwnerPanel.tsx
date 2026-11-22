@@ -3,8 +3,16 @@ import type { LeaderboardBoardResponse, LeaderboardSimulationUeResponse } from "
 import { formatNumber } from "../lib/format";
 import { denseRankGain, projectTarget, type ProjectionTarget } from "../lib/rankProjection";
 
-export function LeaderboardOwnerPanel({ board }: { board: LeaderboardBoardResponse }) {
-  const { status, rank } = board.owner_rank;
+export function LeaderboardOwnerPanel({
+  board,
+  isChangingFilters,
+}: {
+  board: LeaderboardBoardResponse | null;
+  isChangingFilters: boolean;
+}) {
+  const owner = board?.owner_rank;
+  const staleAndHidden =
+    owner?.status === "stale" && Boolean(board?.taf_filter) && !board?.entries.some((entry) => entry.is_self);
   const descriptions = {
     ranked: "Les scores identiques partagent le même rang dans ce classement (rang dense).",
     taf_filtered: "Le filtre TAF masque ta ligne. Ton rang reste celui du classement avant ce filtre.",
@@ -17,10 +25,23 @@ export function LeaderboardOwnerPanel({ board }: { board: LeaderboardBoardRespon
     <section className="leaderboard-owner" aria-labelledby="leaderboard-owner-heading">
       <div>
         <h2 id="leaderboard-owner-heading">Ton rang</h2>
-        <p className="leaderboard-owner-rank">{rank === null ? "Sans rang" : `Rang ${rank}`}</p>
-        <p>{descriptions[status]}</p>
+        <div role="status" aria-label="Position dans le classement">
+          {owner ? (
+            <>
+              <p className="leaderboard-owner-rank">{owner.rank === null ? "Sans rang" : `Rang ${owner.rank}`}</p>
+              <p>{descriptions[owner.status]}</p>
+              {staleAndHidden && <p>Le filtre TAF masque ta ligne.</p>}
+            </>
+          ) : (
+            <p>
+              {isChangingFilters
+                ? "Chargement du classement…"
+                : "Le classement nécessite un cursus et une promotion confirmés."}
+            </p>
+          )}
+        </div>
       </div>
-      {board.metric === "average" &&
+      {board?.metric === "average" &&
         (board.simulation_ues?.length ? (
           <RankSimulation board={board} ues={board.simulation_ues} />
         ) : (
@@ -89,7 +110,7 @@ function RankSimulation({ board, ues }: { board: LeaderboardBoardResponse; ues: 
           />
         </label>
       </div>
-      <div className="leaderboard-projection-result" role="status">
+      <div className="leaderboard-projection-result" role="status" aria-label="Résultat de la simulation">
         {input.trim() && !valid && <p>Saisis une note de 0 à 20, avec deux décimales au maximum.</p>}
         {valid && !projection && <p>Objectif impossible, même avec 20 / 20 dans cette UE.</p>}
         {projection && (

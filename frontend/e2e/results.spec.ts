@@ -117,6 +117,27 @@ test("le relevé reste réservé au propriétaire primaire", async ({ page }) =>
   expect(owner.externalRequests).toEqual([]);
 });
 
+test("distingue le dernier import et la dernière publication de chaque source", async ({ page }) => {
+  const state = await installFakeAppApi(page, "imt");
+  const sources = state.dashboard.account.manual_sync!.sources;
+  sources.pass.state = "failed";
+  sources.competences = { ...sources.competences, state: "rejected", refreshed_at: null };
+  await page.clock.setFixedTime(new Date("2026-01-10T08:30:00Z"));
+  await installFakeEventSource(page);
+  await openResults(page);
+
+  const list = page.getByRole("list", { name: "Sources des résultats" });
+  const pass = list.getByRole("listitem").filter({ hasText: "PASS" });
+  await expect(pass).toContainText("Échec du dernier import");
+  await expect(pass).toContainText("Dernière publication il y a 4 jours");
+  await expect(pass.locator("time")).toHaveAttribute("datetime", "2026-01-06T08:30:00Z");
+  const competences = list.getByRole("listitem").filter({ hasText: "COMPÉTENCES" });
+  await expect(competences).toContainText("Import refusé");
+  await expect(competences).toContainText("Aucune publication datée");
+  await expect(competences.locator("time")).toHaveCount(0);
+  expect(state.externalRequests).toEqual([]);
+});
+
 test("un viewer consulte Résultats sans action propriétaire ni édition", async ({ page }) => {
   const state = await installFakeAppApi(page, "viewer");
   await installFakeEventSource(page);
@@ -264,16 +285,19 @@ for (const viewport of [
     const captureName = `results-${viewport.width}-${theme}`;
     test(`preuve visuelle ${captureName}`, async ({ page }, testInfo) => {
       const state = await installFakeAppApi(page, "imt");
+      state.dashboard.account.manual_sync!.sources.pass.state = "failed";
       await installFakeEventSource(page);
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await page.clock.setFixedTime(new Date("2026-01-06T08:30:00Z"));
+      await page.clock.setFixedTime(new Date("2026-01-10T08:30:00Z"));
       await openResults(page);
 
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       const sources = page.getByRole("list", { name: "Sources des résultats" });
       await expect(sources).toContainText("PASS");
       await expect(sources).toContainText("COMPÉTENCES");
+      await expect(sources).toContainText("Échec du dernier import");
+      await expect(sources).toContainText("Dernière publication il y a 4 jours");
       await expect(sources).toContainText("Import partiel");
       await expect(sources).toContainText("il y a 5 jours");
       await expect(page.locator(".results-summary dd").first()).toHaveCSS("font-variant-numeric", "tabular-nums");

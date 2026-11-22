@@ -41,15 +41,28 @@ export function ResultsSummary({
         <ul className="results-source-list" role="list" aria-label="Sources des résultats">
           {(["pass", "competences"] as const).map((key) => {
             const { state, refreshed_at: refreshedAt } = sources[key];
+            const status =
+              state === "failed"
+                ? "Échec du dernier import"
+                : state === "fresh"
+                  ? "Import réussi"
+                  : syncSourceStates[state];
             return (
               <li key={key}>
                 <strong>{key === "pass" ? "PASS" : "COMPÉTENCES"}</strong>
-                <span>{syncSourceStates[state]}</span>
-                {refreshedAt && (
-                  <time dateTime={refreshedAt} title={`Dernière publication · ${formatDate(refreshedAt)}`}>
-                    {relativeDate(refreshedAt)}
-                  </time>
-                )}
+                <span>{status}</span>
+                <span className="results-source-publication">
+                  {refreshedAt ? (
+                    <>
+                      Dernière publication{" "}
+                      <time dateTime={refreshedAt} title={formatDate(refreshedAt)}>
+                        {relativeDate(refreshedAt)}
+                      </time>
+                    </>
+                  ) : (
+                    "Aucune publication datée"
+                  )}
+                </span>
               </li>
             );
           })}
