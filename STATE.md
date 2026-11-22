@@ -19,6 +19,7 @@
 - Recontrôle depuis `c1aaa84`. Inventaire et SHA-256 des 18 fichiers conformes. ISO historique vérifié et correctif reproduit depuis son extraction, seul `seed-queues.py` diffère. Validateur 0029 scellé et cinq tests locaux PASS. Qualification VM en attente d’autorisation explicite.
 - Qualification VM hors ligne autorisée depuis `da01212`. Dernier démarrage PASS, `last_status=success`, reprise des files en 6 s, restauration globale en 8 s et admission 0032 qualifiée. Zéro processus QEMU et zéro overlay après extinction. [Compte rendu et preuves](docs/phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212).
 - Propositions S01 à S09 documentées depuis `54cc7a8` pour la recette synthétique isolée. NO-GO, 12 contrôles non exécutés, 9 décisions à approuver. Aucun accès à la production ni déploiement.
+- [Fiche unique d’approbation Phase 1.3](docs/decisions/phase-1.3-fiche-approbation-recette-isolee.md) préparée depuis `a3c43e9`. Manifeste S03 chiffré, neuf accords ouverts, 12 contrôles NON EXÉCUTÉS, NO-GO.
 
 ## Pièges et invariants
 
