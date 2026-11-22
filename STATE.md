@@ -1,4 +1,4 @@
-# STATE — 21 novembre 2026
+# STATE — 22 novembre 2026
 
 ## État actuel et commits certifiés
 
@@ -18,6 +18,7 @@
 - Reprise depuis `d101d1e`. Copie du support sous `tmp/phase13-qualification-d101d1e/support/`, avec seul `seed-queues.py` modifié pour encoder `queue%40imta.fr`. Validateur 0029 scellé PASS après rejet de l’original, cinq tests locaux PASS. Voir [la correction locale](docs/phase13-qualification/RESULTAT.md#correction-du-support-local-depuis-d101d1e).
 - Recontrôle depuis `c1aaa84`. Inventaire et SHA-256 des 18 fichiers conformes. ISO historique vérifié et correctif reproduit depuis son extraction, seul `seed-queues.py` diffère. Validateur 0029 scellé et cinq tests locaux PASS. Qualification VM en attente d’autorisation explicite.
 - Qualification VM hors ligne autorisée depuis `da01212`. Dernier démarrage PASS, `last_status=success`, reprise des files en 6 s, restauration globale en 8 s et admission 0032 qualifiée. Zéro processus QEMU et zéro overlay après extinction. [Compte rendu et preuves](docs/phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212).
+- Propositions S01 à S09 documentées depuis `54cc7a8` pour la recette synthétique isolée. NO-GO, 12 contrôles non exécutés, 9 décisions à approuver. Aucun accès à la production ni déploiement.
 
 ## Pièges et invariants
 
@@ -36,6 +37,6 @@
 
 ## Prochain jalon
 
-- Phase 1.3. [Décision](docs/decisions/phase-1.3-mise-en-service.md), [matrice VM/cible](docs/decisions/phase-1.3-ecarts-cible.md), [fiche de collecte](docs/decisions/phase-1.3-collecte-preuves-cible.md) livrée en `ac6d294` et [dossier de recette isolée](docs/decisions/phase-1.3-recette-isolee.md) préparé depuis ce commit. NO-GO, 12 contrôles non exécutés et 9 décisions de seuil ou de déclenchement à approuver. Prochain jalon autorisé après approbation et désignation des responsables : recette synthétique isolée, puis collecte cible en lecture seule dans un cadre distinct.
+- Phase 1.3. [Décision](docs/decisions/phase-1.3-mise-en-service.md), [matrice VM/cible](docs/decisions/phase-1.3-ecarts-cible.md), [fiche de collecte](docs/decisions/phase-1.3-collecte-preuves-cible.md) livrée en `ac6d294` et [dossier de recette isolée](docs/decisions/phase-1.3-recette-isolee.md) préparé en `54cc7a8`. Après approbation des propositions et désignation des responsables, la recette synthétique isolée requiert une autorisation de lancement. La collecte cible relève d’un cadre distinct.
 - Phase 3. `unattended-upgrades`, timer `systemd` et validation des dépendances avec les Golden Fixtures. Déploiement atomique, migrations non destructives et restauration `pg_dump` sous quiescence si rollback watchdog. Alerte webhook uniquement sur échec ou rollback.
 - Avant publication finale, exécuter `$security-audit` conformément à l’ADR.
