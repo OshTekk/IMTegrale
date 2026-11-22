@@ -60,3 +60,25 @@ La qualification complète passe sur ce troisième démarrage, de 07:00:34 à 07
 | Arrêt et nettoyage | Lignes 3665, 3670, 3808 et 3810. Nettoyage applicatif et PostgreSQL, extinction invitée et suppression du disque temporaire. `admission-peer/host-cleanup.txt` confirme zéro processus QEMU, zéro overlay, suppression de la préparation et empreintes de la base et du lanceur inchangées. |
 
 Le lanceur et la vérification du journal sortent chacun avec le code 0. Les trois manifestes d’ISO et de preuves ont été revérifiés après extinction. SHA-256 du manifeste `admission-peer/evidence.sha256` `7bdce41a6cca4c6438216b314314e417fa28687042e12228093672d4348698eb`. L’essai portait sur une VM synthétique hors ligne, avec ses portails simulés en boucle locale.
+
+## Essai isolé depuis e5c6347
+
+Le 22 novembre 2026 de 08:53:02 à 08:57:42 (Europe/Paris), un seul lancement QEMU borné à 660 s a utilisé un overlay neuf, `-nic none` et l’ISO historique scellé de la sonde PostgreSQL `peer`. Les SHA-256 du lanceur, du disque de base et de l’ISO ont été vérifiés avant le lancement. Les runtimes restent ceux de `39b9e2e` (0029) et `0b48fe6` (0032). Les quatre régressions académiques sont vérifiées séparément sur le code de `e5c6347`.
+
+| Contrôles | Observations dans le journal série |
+| --- | --- |
+| C01 à C05 | Runtime 0029 observé, artefacts vérifiés, montages de clés contrôlés, PostgreSQL par socket Unix, IPv4 et IPv6 refusés au web. Frontal mTLS de test avec certificat reconnu accepté et les deux autres cas refusés. |
+| C06, C11 | HTTP 202 nominal en **361 ms**, suivi d’un import PASS et HUB/CAS sur doublures et d’un ticket lié au navigateur, rejeté au rejeu. HTTP 503 en l’absence de clé, effets nuls et déconnexion protégée par CSRF. Aucun fichier de capture académique écrit. |
+| C07, C09 | Dump neuf scellé avant migration. Révisions 0030, 0031 et 0032 relevées en **1 / 0 / 1 s** à la résolution du scénario. Témoin et contrats SQL vérifiés. Restauration du dump sur le second cluster, remontée du web 0029 et retour global mesuré à **10 s**. |
+| C08, C10 | Reprise des files restaurées en **7 s**, calendrier à `success`, un effet Telegram, rapprochement en **1 puis 0** écriture et compteur toujours à 1 après démarrage du scheduler. Note métier rejouée et absence des deux entrées techniques S08 vérifiée en 0029. |
+| C12 | Le lanceur et le vérificateur du journal sortent à 0, avec **31 vérifications PASS** sur le support historique. Arrêt invité vérifié, zéro processus QEMU de cet essai et zéro overlay temporaire. Les trois entrées du lanceur conservent leurs empreintes. |
+
+Le support scellé exécute un seul parcours nominal S02 complet. Les cinq demandes, le sync exigible après ces imports, l’échantillonnage S03 avec fenêtre scheduler de 120 à 150 s, les dumps par scénario et la simulation S09 au seuil de 120 s restent à démontrer. Ces écarts laissent la qualification complète du [manifeste S01 à S09](../decisions/phase-1.3-fiche-approbation-recette-isolee.md) ouverte.
+
+Traces locales dans `tmp/phase13-qualification-e5c6347/`. Le SHA-256 de `serial.log` est `05e53ec175b628bc09947ecee68ec354bad1e79bece1b97cd2ecd288c5bb2fd4`.
+
+### Régressions sur e5c6347
+
+Les Golden Fixtures existantes couvrent ELP110 à 11,68 avec quatre évaluations et disparition de l’UE fantôme, le rejet de `1 sur 2 ?` avec conservation des résultats publiés, les RAT1 SIT140/SIT150 de coefficient 1 et la date COMPÉTENCES alignée sur la dernière publication partielle malgré un échec PASS. Le scénario API–worker–PostgreSQL vérifie la ligne du propriétaire en GPA et en moyenne après import partiel, avec consentement inchangé.
+
+Backend **1 309 PASS**, PostgreSQL sur cluster jetable **137 PASS, 2 ignorés**, build frontend et **30 scénarios Chromium PASS** avec API simulée. Les relances PostgreSQL et Chromium ont levé les restrictions locales de sockets. Les journaux sont `backend.log`, `postgres-retry.log` et `frontend-retry.log`. La vérification n’a nécessité aucun changement du parseur, de la publication, du classement ni des fixtures.

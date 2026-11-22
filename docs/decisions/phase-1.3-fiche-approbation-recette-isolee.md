@@ -1,23 +1,10 @@
-# Phase 1.3 — Fiche d’approbation de la recette isolée
+# Phase 1.3 — Manifeste de la recette isolée
 
-**NO-GO. Proposition à approuver. C01 à C12 NON EXÉCUTÉS.** Cette fiche porte sur les fixtures synthétiques et les seuils de la recette isolée. La livraison de `d4c6ac08e4dd8e7eda08d5d6a24150c526c301e5` suit son circuit 0029. La décision de mise en service relève d’un accord distinct. [Dossier de recette, base a3c43e9](phase-1.3-recette-isolee.md) · [Décision de mise en service](phase-1.3-mise-en-service.md)
+Le propriétaire `oshtekk` a donné son accord permanent pour exécuter en environnement isolé les contrôles S01 à S09, avec le sync exigible après les imports S02, les deux exceptions techniques S08 et un dump frais par scénario. Le lancement repose sur les contrôles techniques. [Dossier de recette](phase-1.3-recette-isolee.md)
 
-## Identification et signatures
+Zéro perte de l’état sauvegardé, zéro effet dupliqué, zéro sortie externe et zéro fichier de capture sont des critères d’arrêt.
 
-| Champ | À renseigner |
-| --- | --- |
-| Identifiant de recette, version de cette fiche et date UTC | ___ |
-| Opérateur, responsable de validation et responsable de surveillance | ___ |
-| Responsable habilité au retour arrière et suppléant éventuel | ___ |
-| Responsable de la décision de mise en service, pour identification | ___ |
-| Autorisation de lancement de la seule recette isolée, nom, date UTC et référence | ___ |
-| Identité VM, OS et architecture, PostgreSQL, unités effectives et écarts de profil | ___ |
-| Références et SHA-256 des deux artefacts, de l’image, du jeu de fixtures et de la configuration expurgée | ___ |
-| Identités pseudonymisées des clusters et de leurs sockets, empreintes du dump et du témoin | ___ |
-
-Toute décision manquante ou ambiguë suspend le lancement. Les accords S01 à S09 et l’autorisation de lancement sont à consigner avant l’essai. Zéro perte de l’état sauvegardé, zéro effet dupliqué, zéro sortie externe et zéro fichier de capture sont des critères d’arrêt fixes.
-
-## Manifeste synthétique proposé
+## Manifeste synthétique
 
 - Runtime de départ `39b9e2e710c3e89f565c98ef60581f2b521bce44` en 0029 et candidat `0b48fe671913110a8701d79705599e320d3afc8e` en 0032. Repère historique Debian ARM64 et PostgreSQL 15.20. Prévoir systemd en PID 1, deux clusters distincts sur sockets Unix, un frontal mTLS de test et des doublures PASS, HUB, CAS, calendrier et Telegram confinées à la boucle locale. Certificats, clés et comptes synthétiques uniquement.
 - Reprendre `phase13-synthetic-account` (`fixture@example.test`), son profil de classement et la note `phase13-synthetic-note` (`FIX101`, PASS, clé `fixture-1`, **14/20** au dump). Reprendre `queue@example.test` pour la demande sync sans notification et l’abonnement calendrier 0029 avec `login=queue%40imta.fr`. Les doublures historiques fournissent un export HTML4.0 avec une évaluation `ABC123` à **16/20**, les réponses HUB/CAS et un événement `phase13-calendar-event`. Conserver cet UID et placer l’événement à T0 + 48 h pour 1 h. Les profils et valeurs du départ sont scellés au témoin.
@@ -94,52 +81,33 @@ Dans F, ouvrir le registre au scellement et le fermer à la quiescence effective
 | --- | --- | --- |
 | `phase13-synthetic-note` | PASS `FIX101`, 14 → 15/20 | Préserver. Rejouer le changement sous 0029 et vérifier le résultat **15/20**, avec le second rejeu sans nouvelle modification. |
 | `fixture-pending` | 1 effet Telegram déjà émis sur le candidat F | Préserver la concordance de l’effet. Rapprocher l’entrée restaurée, avec **1 puis 0** mise à jour et compteur d’envoi inchangé à **1**. |
-| `phase13-0032-only-login` | Exception 1, `imt_login` synthétique, `queued`, 0 tentative, `available_at = T0 + 3 600 s` | Abandon proposé après preuve de 0 effet dû et de 0 effet observé. 0 ligne correspondante en 0029. |
-| `phase13-0032-only-telegram` | Exception 2, `telegram_test` synthétique, `pending`, 0 tentative, `available_at = T0 + 3 600 s` | Abandon proposé après preuve de 0 effet dû et de 0 effet observé. 0 ligne correspondante en 0029. |
+| `phase13-0032-only-login` | Exception 1, `imt_login` synthétique, `queued`, 0 tentative, `available_at = T0 + 3 600 s` | Abandon autorisé après preuve de 0 effet dû et de 0 effet observé. 0 ligne correspondante en 0029. |
+| `phase13-0032-only-telegram` | Exception 2, `telegram_test` synthétique, `pending`, 0 tentative, `available_at = T0 + 3 600 s` | Abandon autorisé après preuve de 0 effet dû et de 0 effet observé. 0 ligne correspondante en 0029. |
 
 Fermer l’admission et déclarer l’échec si une autre écriture ou un effet reste sans traitement vérifiable. Le journal VM historique sépare la note à préserver des deux exceptions à la ligne 3243. Le rapprochement est documenté à la ligne 3330. [Compte rendu VM](../phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212)
 
 ### Repères du déclencheur S09
 
-| Repère | Condition ou témoin à consigner | UTC et référence |
-| --- | --- | --- |
-| Préparation F | Dump vérifié, modifications S08 inscrites, envoi unique candidat attesté, stade prêt pour la simulation. | ___ |
-| R simulé | Repère fictif précédant le démarrage des workers dans le scénario de déclenchement. Inscrire les états dus fictifs et le temps monotone de scénario à 0 s. | ___ |
-| D, R simulé + 120 s | Simuler au seuil strict une reprise encore incomplète, avec statut métier terminal ou rapprochement dû manquant. Le responsable nommé horodate le déclenchement effectif et démarre S07. | ___ |
-| Fermeture et quiescence | Fermer admission et socket, arrêter scheduler et consommateurs puis attester qu’aucune écriture ne reste en cours. Consigner l’heure de chaque action et clôturer le registre S08. | ___ |
-| Dernier contrôle réussi | Arrêter S07 après témoin, santé 0029, reprise et bilan après scheduler, ou consigner l’échec au seuil applicable. | ___ |
+| Repère | Condition ou témoin |
+| --- | --- |
+| Préparation F | Dump vérifié, modifications S08 inscrites, envoi unique candidat attesté, stade prêt pour la simulation. |
+| R simulé | Repère fictif précédant le démarrage des workers dans le scénario de déclenchement. Inscrire les états dus fictifs et le temps monotone de scénario à 0 s. |
+| D, R simulé + 120 s | Simuler au seuil strict une reprise encore incomplète, avec statut métier terminal ou rapprochement dû manquant. Le scénario journalise le déclenchement effectif et démarre S07. |
+| Fermeture et quiescence | Fermer admission et socket, arrêter scheduler et consommateurs puis attester qu’aucune écriture ne reste en cours. Consigner l’heure de chaque action et clôturer le registre S08. |
+| Dernier contrôle réussi | Arrêter S07 après témoin, santé 0029, reprise et bilan après scheduler, ou consigner l’échec au seuil applicable. |
 
 Le délai de 120 s est simulé dans la chronologie de F. En cas d’échec réel dans le scénario nominal, appliquer l’arrêt et le nettoyage du dossier. Le journal historique donne un précédent de retour planifié à **07:04:17 UTC**, ligne 3305, après l’envoi Telegram, puis le marqueur de restauration de 8 s ligne 3430. [Compte rendu VM](../phase13-qualification/RESULTAT.md#qualification-vm-hors-ligne-depuis-da01212)
 
-## Accords S01 à S09
+## Seuils S01 à S09
 
-Tous les seuils de ce tableau sont **à approuver**. Les valeurs historiques servent de repères. La colonne d’accord permet de référencer une décision signée ou un amendement daté à la proposition.
-
-| ID | Proposition soumise à accord | Repère | Nom | Date UTC | Référence |
-| --- | --- | --- | --- | --- | --- |
-| S01 | Migration **≤ 120 s par révision et ≤ 300 s au total** jusqu’à lecture de 0032. Arrêt si révision inattendue, témoin divergent ou contrat SQL en échec. | Affichage VM **1 / 0 / 0 s** à la seconde entière. Budgets du support **120 / 300 s**. | ___ | ___ | ___ |
-| S02 | Les cinq demandes inscrites, chacun des cinq 202 en **≤ 5 s** de l’envoi à la réponse complète. Accepter chaque mesure et consigner le maximum. | **116 ms** et borne VM **5 s**. | ___ | ___ | ___ |
-| S03 | Approuver les effectifs exacts, plafonds, échéances, calculs d’âge et fenêtres chiffrés ci-dessus, y compris le cycle scheduler et les deux bilans sans actif dû. | Jobs terminaux et effet Telegram unique après scheduler. Les maxima et fenêtres du manifeste sont proposés. | ___ | ___ | ___ |
-| S04 | Reprise **strictement < 120 s** entre le repère précédant les workers et les résultats métier terminaux avec rapprochement. Calendrier `last_status=success`. Observer l’unicité ensuite selon S03. | **5 et 6 s** sur la VM, avec contrôle historique après scheduler. | ___ | ___ | ___ |
-| S05 | **0 erreur inattendue** du premier contrôle au nettoyage. Arrêt immédiat sur échec de contrôle, perte de quiescence ou violation d’un invariant. Consigner comme attendus les refus TLS sans certificat ou avec un certificat non approuvé, HTTP 503 sans clé, ticket hors navigateur/rejeu 404, origine/CSRF 403 et refus SQL explicitement catalogués. Vérifier codes, effets nuls et états par référence au dossier. | Refus prévus vérifiés et échecs historiques distincts. | ___ | ___ | ___ |
-| S06 | Dump scellé depuis **≤ 300 s** au départ de chaque migration, avec quiescence continue et zéro écriture de l’état sauvegardé. | Environ **0,32 s** entre trace de l’empreinte et premier marqueur d’upgrade. Le plafond est proposé. | ___ | ___ | ___ |
-| S07 | Retour global **≤ 300 s**, de D au dernier contrôle, dont la reprise et le bilan scheduler. Mesurer aussi le temps de restauration du dump seul. | **9 et 8 s** et borne VM **300 s**, selon le protocole historique. | ___ | ___ | ___ |
-| S08 | **0 perte sauvegardée, métier ou d’effet dû**, rapprochement de toutes les écritures et effets, **2 exceptions techniques au maximum**, uniquement celles du registre. | Témoin, note rejouée, rapprochement **1 puis 0**, deux exceptions historiques. | ___ | ___ | ___ |
-| S09 | Simuler une reprise encore incomplète à **120 s** dans F et approuver les repères, l’ordre des actions et le responsable habilité. | Retour planifié historique à **07:04:17 UTC**. Le seuil simulé reste à approuver. | ___ | ___ | ___ |
-
-## Statut des contrôles
-
-| Contrôle | Statut |
-| --- | --- |
-| C01 | NON EXÉCUTÉ |
-| C02 | NON EXÉCUTÉ |
-| C03 | NON EXÉCUTÉ |
-| C04 | NON EXÉCUTÉ |
-| C05 | NON EXÉCUTÉ |
-| C06 | NON EXÉCUTÉ |
-| C07 | NON EXÉCUTÉ |
-| C08 | NON EXÉCUTÉ |
-| C09 | NON EXÉCUTÉ |
-| C10 | NON EXÉCUTÉ |
-| C11 | NON EXÉCUTÉ |
-| C12 | NON EXÉCUTÉ |
+| ID | Critère | Repère historique |
+| --- | --- | --- |
+| S01 | Migration **≤ 120 s par révision et ≤ 300 s au total** jusqu’à lecture de 0032. Arrêt si révision inattendue, témoin divergent ou contrat SQL en échec. | Affichage VM **1 / 0 / 0 s** à la seconde entière. Budgets du support **120 / 300 s**. |
+| S02 | Les cinq demandes inscrites, chacun des cinq 202 en **≤ 5 s** de l’envoi à la réponse complète. Accepter chaque mesure et consigner le maximum. | **116 ms** et borne VM **5 s**. |
+| S03 | Vérifier les effectifs exacts, plafonds, échéances, calculs d’âge et fenêtres chiffrés ci-dessus, y compris le cycle scheduler et les deux bilans sans actif dû. | Jobs terminaux et effet Telegram unique après scheduler. |
+| S04 | Reprise **strictement < 120 s** entre le repère précédant les workers et les résultats métier terminaux avec rapprochement. Calendrier `last_status=success`. Observer l’unicité ensuite selon S03. | **5 et 6 s** sur la VM, avec contrôle historique après scheduler. |
+| S05 | **0 erreur inattendue** du premier contrôle au nettoyage. Arrêt immédiat sur échec de contrôle, perte de quiescence ou violation d’un invariant. Consigner comme attendus les refus TLS sans certificat ou avec un certificat non approuvé, HTTP 503 sans clé, ticket hors navigateur/rejeu 404, origine/CSRF 403 et refus SQL explicitement catalogués. Vérifier codes, effets nuls et états par référence au dossier. | Refus prévus vérifiés et échecs historiques distincts. |
+| S06 | Dump scellé depuis **≤ 300 s** au départ de chaque migration, avec quiescence continue et zéro écriture de l’état sauvegardé. | Environ **0,32 s** entre trace de l’empreinte et premier marqueur d’upgrade. |
+| S07 | Retour global **≤ 300 s**, de D au dernier contrôle, dont la reprise et le bilan scheduler. Mesurer aussi le temps de restauration du dump seul. | **9 et 8 s** et borne VM **300 s**, selon le protocole historique. |
+| S08 | **0 perte sauvegardée, métier ou d’effet dû**, rapprochement de toutes les écritures et effets, **2 exceptions techniques au maximum**, uniquement celles du registre. | Témoin, note rejouée, rapprochement **1 puis 0**, deux exceptions historiques. |
+| S09 | Simuler une reprise encore incomplète à **120 s** dans F et vérifier les repères et l’ordre des actions. | Retour planifié historique à **07:04:17 UTC**. |

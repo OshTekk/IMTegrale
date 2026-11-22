@@ -1,6 +1,6 @@
 # Préparation locale de la reprise VM Phase 1.3
 
-Qualification ouverte. La préparation part de `343058e` et du support `final-check` de l’[essai VM du 20 novembre](../../tmp/phase13-qualification-66162ab/RESULTAT.md). Le journal de cet essai s’arrête après le démarrage des workers restaurés. La cause exacte devra être relevée lors d’un essai VM explicitement autorisé.
+La préparation historique part de `343058e` et du support `final-check` de l’[essai VM du 20 novembre](../../tmp/phase13-qualification-66162ab/RESULTAT.md). Le journal de cet essai s’arrête après le démarrage des workers restaurés. Les essais locaux et synthétiques isolés relèvent de l’accord permanent défini dans [AGENTS.md](../../AGENTS.md).
 
 ## Journal et preuves attendues
 
@@ -30,7 +30,7 @@ cp -R "$support/final-check/." "$staging"
 BOTNOTE_QUALIFICATION_SUPPORT="$staging" python3 "$delivery/check_assertion_logging.py" -q
 ```
 
-La copie contient les scripts à intégrer dans une nouvelle image de recette. Le support et les preuves de l’essai précédent sont conservés. Cette préparation couvre l’application du correctif, la syntaxe des scripts et les tests locaux de journalisation. L’empaquetage et l’exécution en VM attendent l’autorisation explicite de l’essai. La mise en service reste une décision distincte.
+La copie contient les scripts à intégrer dans une nouvelle image de recette. Le support et les preuves de l’essai précédent sont conservés. Cette préparation couvre l’application du correctif, la syntaxe des scripts et les tests locaux de journalisation. Pour l’exécution en VM, suivre les [conditions techniques du dossier de recette](../decisions/phase-1.3-recette-isolee.md).
 
 ## Corriger la fixture calendrier sur une copie de l’ISO
 
