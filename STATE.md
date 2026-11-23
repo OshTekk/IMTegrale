@@ -11,6 +11,7 @@
 - Phase 2 UI, commit de cette mise à jour, reviewer PASS. 53 scénarios Chromium synthétiques, 206 Vitest, 1 309 tests backend et quatre captures inspectées. Contrat OpenAPI à diff nul. PWA au p95 de 48,7 ms à chaud sur 30 clics et de 481,8 ms à froid sur cinq démarrages. [Qualification](docs/phase2-ui/RESULTAT.md).
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
+- Phase 3, contrôle académique local `scripts/qualify_academic_release.py`. Golden Fixtures PASS, connecteur HUB/CAS, import partiel et rang GPA/moyenne sur PostgreSQL jetable. Une suite absente ou ignorée bloque le contrôle.
 
 ## Pièges et invariants
 

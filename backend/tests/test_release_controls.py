@@ -8,6 +8,8 @@ import zipfile
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def _load_script(name: str) -> ModuleType:
     scripts = Path(__file__).resolve().parents[2] / "scripts"
@@ -20,6 +22,92 @@ def _load_script(name: str) -> ModuleType:
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def _write_gate_report(command, cases):
+    assert command[-1].startswith("--junitxml=")
+    report = Path(command[-1].removeprefix("--junitxml="))
+    entries = "".join(f'<testcase classname="{module}" name="{name}"/>' for module, name in sorted(cases))
+    report.write_text(f"<testsuite>{entries}</testsuite>")
+
+
+def test_academic_gate_runs_postgres_after_backend(monkeypatch, capsys) -> None:
+    gate = _load_script("qualify_academic_release")
+    calls = []
+
+    def run(command, *, cwd, env, check):
+        assert cwd == gate.ROOT
+        assert env["PYTHONPATH"] == str(gate.ROOT / "backend")
+        assert check is False
+        calls.append(command)
+        _write_gate_report(command, gate.BACKEND_REQUIRED if len(calls) == 1 else gate.POSTGRES_REQUIRED)
+        return gate.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.main() == 0
+    assert len(calls) == 2
+    assert "backend/tests/test_pass_golden.py" in calls[0]
+    assert "backend/tests/test_sync_control.py" in calls[0]
+    assert "backend/tests/test_autonomous_sync_runtime.py" in calls[0]
+    assert calls[1][1] == "scripts/test_postgres_local.py"
+    assert "test_partial_competences_restores_both_rankings_without_new_consent" in calls[1]
+    assert "Academic qualification passed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("codes", "expected"), [([5], 5), ([0, 1], 1)])
+def test_academic_gate_refuses_a_failed_or_uncollected_check(monkeypatch, capsys, codes, expected) -> None:
+    gate = _load_script("qualify_academic_release")
+    results = iter(codes)
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        code = next(results)
+        if code == 0:
+            _write_gate_report(command, gate.BACKEND_REQUIRED)
+        return gate.subprocess.CompletedProcess(command, code)
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.main() == expected
+    assert len(calls) == len(codes)
+    assert "Academic qualification passed" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "report_text",
+    [
+        None,
+        "<testsuites/>",
+        "<testsuite><testcase><skipped/></testcase></testsuite>",
+        '<testsuite><testcase classname="tests.test_pass_golden" '
+        'name="test_pass_rejects_truncated_report"/></testsuite>',
+    ],
+)
+def test_academic_gate_requires_executed_tests(monkeypatch, capsys, report_text) -> None:
+    gate = _load_script("qualify_academic_release")
+
+    def run(command, **_kwargs):
+        if report_text is not None:
+            assert command[-1].startswith("--junitxml=")
+            Path(command[-1].removeprefix("--junitxml=")).write_text(report_text)
+        return gate.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.main() == 1
+    assert "Academic qualification passed" not in capsys.readouterr().out
+
+
+def test_academic_gate_requires_both_postgres_paths(monkeypatch, capsys) -> None:
+    gate = _load_script("qualify_academic_release")
+
+    def run(command, **_kwargs):
+        cases = {min(gate.POSTGRES_REQUIRED)} if command[1].endswith(".py") else gate.BACKEND_REQUIRED
+        _write_gate_report(command, cases)
+        return gate.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(gate.subprocess, "run", run)
+    assert gate.main() == 1
+    assert "Academic qualification incomplete: PostgreSQL ranking" in capsys.readouterr().err
 
 
 def test_secret_scan_detects_credential_shapes_without_storing_values(tmp_path) -> None:

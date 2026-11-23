@@ -91,6 +91,17 @@ une copie locale portant seulement le même SHA Git. Un manifest absent implique
 un échec fermé avant la bascule. Conserver la release active comme cible de
 rollback jusqu'à la fin des vérifications.
 
+### Qualification académique locale
+
+Depuis un checkout du candidat avec les dépendances de développement installées
+et les binaires PostgreSQL 15 dans le `PATH`, lancer `python scripts/qualify_academic_release.py`.
+Le contrôle rejoue les Golden Fixtures PASS, les contrats du connecteur HUB/CAS,
+la reprise de session et l'import COMPÉTENCES partiel. Il utilise ensuite le
+cluster jetable sur socket Unix pour vérifier le rang en GPA et en moyenne avec
+le consentement existant. Une suite en échec, sans preuve ou avec un test ignoré
+rend la commande non nulle. Ce contrôle ciblé complète la suite de qualification
+de la release.
+
 ### U4 — préparation seule, sans activation
 
 Réutiliser la construction et l'audit existants (`pip wheel --no-deps`, build
