@@ -183,7 +183,7 @@ def test_competencies_api_uses_csrf_bearer_and_current_student_only(monkeypatch)
                     "credit_presente": "5.00",
                 },
                 {
-                    "nom": "UE synthétique incomplète",
+                    "nom": "UE synthétique en attente",
                     "semestre": "Semestre 2",
                     "valide": "En cours de validation",
                     "code": "FIP-XYZ345-AA-2000",
@@ -239,7 +239,7 @@ def test_competencies_api_uses_csrf_bearer_and_current_student_only(monkeypatch)
     assert entries[1].semester == "S6"
     assert entries[1].grade == "A"  # grade_calcule is official even when grade is null.
     assert entries[1].credits_ects == entries[1].earned_credits_ects == 5
-    assert client.competency_diagnostics.invalid_credits == 1
+    assert client.competency_diagnostics.invalid_credits == 0
     assert len(gets) == 4
     assert len(posts) == 2
     assert posts[0][0] == COMPETENCIES_LOGIN_URL

@@ -12,6 +12,7 @@
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
 - Phase 3, contrôle académique local `scripts/qualify_academic_release.py`. Golden Fixtures PASS, connecteur HUB/CAS, import partiel et rang GPA/moyenne sur PostgreSQL jetable. Une suite absente ou ignorée bloque le contrôle.
+- Correctif local COMPÉTENCES. Ignorer les UE en attente sans grade ni crédits prévus ou acquis. Préserver les rejets de crédits réellement invalides et la fraîcheur publiée. 1 317 tests backend, 2 scénarios PostgreSQL et 80 tests ciblés après application du parseur sur une copie jetable de `39b9e2e`. Preuves sous `tmp/competences-pending-ects/`. NO-GO maintenu.
 
 ## Pièges et invariants
 
