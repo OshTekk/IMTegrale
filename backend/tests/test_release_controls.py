@@ -110,6 +110,20 @@ def test_academic_gate_requires_both_postgres_paths(monkeypatch, capsys) -> None
     assert "Academic qualification incomplete: PostgreSQL ranking" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("test_sync_control", "test_manual_sync_recovers_official_metadata_for_new_ue"),
+        ("test_imt_parser", "test_competencies_parser_ignores_rows_hidden_by_the_official_ui"),
+    ],
+)
+def test_academic_gate_requires_manual_refresh_and_publication_filter(tmp_path, missing) -> None:
+    gate = _load_script("qualify_academic_release")
+    report = tmp_path / "academic.xml"
+    _write_gate_report([f"--junitxml={report}"], gate.BACKEND_REQUIRED - {missing})
+    assert not gate.tests_passed(report, gate.BACKEND_REQUIRED)
+
+
 def test_secret_scan_detects_credential_shapes_without_storing_values(tmp_path) -> None:
     scanner = _load_script("check_secrets")
     secret = "bn1_" + "a" * 10 + "_" + "B" * 43

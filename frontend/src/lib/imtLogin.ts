@@ -7,9 +7,7 @@ export async function loginWithImt(username: string, password: string) {
   );
   const deadline = performance.now() + expires_in * 1_000;
   while (performance.now() < deadline) {
-    const result = await apiData(
-      authRedeemImtLogin({ body: { ticket }, throwOnError: throwOnApiError }),
-    );
+    const result = await apiData(authRedeemImtLogin({ body: { ticket }, throwOnError: throwOnApiError }));
     if ("authenticated" in result) return result;
     await new Promise<void>((resolve) => window.setTimeout(resolve, 1_000));
   }

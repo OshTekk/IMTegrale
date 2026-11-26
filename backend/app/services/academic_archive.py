@@ -216,7 +216,8 @@ def capture_academic_response(
             dir=directory, prefix=f".{final.name}.", suffix=".tmp", delete=False,
         ) as handle:
             temporary = Path(handle.name)
-            subprocess.run(
+            # The recipient is validated as a native age key above.
+            subprocess.run(  # noqa: S603
                 [_age_command(), "--encrypt", "--recipient", recipient],
                 input=frame, stdout=handle, stderr=subprocess.DEVNULL, check=True, timeout=15,
                 env={"PATH": os.defpath},
@@ -264,7 +265,8 @@ def _decrypt(path: Path, identity: Path) -> bytes:
         if len(ciphertext) > limit or not ciphertext.startswith(ARCHIVE_HEADER):
             raise AcademicArchiveError("Capture age invalide")
         key.seek(0)
-        return subprocess.run(
+        # Pass the validated native identity through the already-open private descriptor.
+        return subprocess.run(  # noqa: S603
             [_age_command(), "--decrypt", "--identity", f"/dev/fd/{key.fileno()}"],
             input=ciphertext, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             pass_fds=(key.fileno(),), check=True, timeout=15, env={"PATH": os.defpath},

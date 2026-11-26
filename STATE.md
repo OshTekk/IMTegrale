@@ -9,6 +9,7 @@
 - Rang du propriétaire et note cible `c5245c4`, reviewer PASS historique. [Qualification Classement](docs/phase2-leaderboard/RESULTAT.md).
 - PWA et SWR par compte `a9fedc5`, reviewer PASS historique. p95 à chaud 48,2 ms sur 30 clics et p95 à froid 392,8 ms sur cinq démarrages. [Qualification PWA](docs/phase2-pwa/RESULTAT.md).
 - Phase 2 UI, commit de cette mise à jour, reviewer PASS. 53 scénarios Chromium synthétiques, 206 Vitest, 1 309 tests backend et quatre captures inspectées. Contrat OpenAPI à diff nul. PWA au p95 de 48,7 ms à chaud sur 30 clics et de 481,8 ms à froid sur cinq démarrages. [Qualification](docs/phase2-ui/RESULTAT.md).
+- Candidat de release 0033, reviewer PASS pour l'intégration et la préparation. 1 319 tests backend, 137 PostgreSQL, 206 Vitest et 127 Chromium réussis. Couverture combinée 90,23 % lignes et 75,57 % branches. La mise en service reste **NO-GO**. [Recette](docs/release-0033-recette.md).
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
 - Phase 3, contrôle académique local `scripts/qualify_academic_release.py`. Golden Fixtures PASS, connecteur HUB/CAS, import partiel et rang GPA/moyenne sur PostgreSQL jetable. Une suite absente ou ignorée bloque le contrôle.
@@ -27,5 +28,7 @@
 
 ## Prochain jalon
 
+- Release complète 0033, worktree indépendant sur `65aa712` avec le correctif Prettier de `563d0df`. Verrous de production restaurés, barrière académique et couverture combinée vérifiées localement, migration PostgreSQL 0029 → 0033 et restauration chiffrée avec reprise `39b9e2e` réussies. **NO-GO** pour Linux/systemd et mise en service. Préparer le support 0033 et ses preuves d'interruption sans débiter les budgets historiques. [Recette](docs/release-0033-recette.md).
+- Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
 - Prochain chantier Phase 3. `unattended-upgrades`, timer `systemd`, qualification des dépendances avec les Golden Fixtures, déploiement atomique et rollback sur dump vérifié sous quiescence.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.
