@@ -31,3 +31,55 @@
 5. Capturer révisions, chronométrages, résultats métier, état des unités et arrêté effectif de l'invité. Sceller le journal série et les empreintes. Vérifier l'arrêt des services et clusters jetables, l'absence de processus QEMU correspondant et le retrait de l'overlay, puis laisser les runners temporaires désactivés.
 
 Conserver les bornes historiques de restauration de 300 s et de reprise des files 0029 strictement inférieure à 120 s, et observer la stabilité du candidat pendant au moins 60 s dans le scénario nominal. Les budgets historiques restent à 3/3 pour Phase 1.3, staging et les qualifications PCT, W17, CI et Linux composants, à 1/1 pour l'essai VM supplémentaire et à 9/9 pour les livraisons. Les essais dédiés COMPÉTENCES 0029 restent dans leur dossier. Le lanceur VM Phase 1.3 attend des marqueurs 0032 et ne constitue pas une preuve 0033. Qualifier le support et les marqueurs 0033 avant toute réservation d'un cycle Linux.
+
+## Support Linux de la release 0033
+
+Le mode d’emploi ci-dessous décrit les scripts récupérés dans le worktree. Leur qualification reste ouverte et le commit documentaire seul ne permet pas de l’exécuter. Le diff complet du support est conservé dans `tmp/release-0033-reprise-20261126/worktree-recovery.patch` sous le dépôt principal.
+
+Sur macOS ARM64, depuis la racine de ce worktree, préparer un nouveau répertoire de preuve. `historical` désigne le dossier `tmp/phase13-qualification-66162ab/support-arm64` du worktree qui conserve les ressources Debian ARM64. Le constructeur vérifie leurs empreintes, le manifeste de livraison et les deux archives source par comparaison avec Git. Il relit le média ISO avant de le sceller. Les deux applications et leurs frontends viennent de la livraison de `4c059060` et de `39b9e2e`.
+
+```bash
+historical=/chemin/vers/tmp/phase13-qualification-66162ab/support-arm64
+delivery=/tmp/botnote-full-0033-delivery
+evidence=/tmp/botnote-0033-linux-nouveau-cycle
+bios=/opt/homebrew/share/qemu/edk2-aarch64-code.fd
+
+bash scripts/prepare_release_0033.sh "$delivery" "$historical" "$evidence"
+(cd "$evidence" && shasum -a 256 --status -c image.sha256)
+python3 -B scripts/boot_release_0033.py "$evidence/vm" \
+  --base "$historical/debian-12-generic-arm64.qcow2" \
+  --seed "$evidence/qualification.iso" --bios "$bios" --timeout 900
+```
+
+Le lanceur exige les preuves dans l’ordre, les bornes de temps, l’arrêt du guest et le retrait de l’overlay. Le superviseur écrit `vm/output.log` et `vm/supervisor.jsonl`. Le lanceur scelle ces deux fichiers dans `vm/serial.sha256`. Les scénarios utilisent le même dump 0029 chiffré et des clusters recréés pour chaque restauration. Le témoin 0029 reste isolé sur son socket privé. Les URLs des fixtures de portail se résolvent sur la boucle locale du guest, avec une autorité de certification et des clés éphémères. La capture académique reste inactive.
+
+| Scénario | Point de contrôle |
+| --- | --- |
+| Nominal | Lectures et écritures par la connexion IMT synthétique 0033, santé et heartbeat du worker pendant au moins 60 s, puis rollback de répétition. |
+| Après migration | Reprise depuis le dump 0029 au point où le schéma candidat est prêt et les services sont encore arrêtés. |
+| Après bascule | Reprise depuis le dump après démarrage et écriture par le candidat. |
+| Worker indisponible | Suspension du worker, constat que son heartbeat cesse d’avancer, puis arrêt forcé et reprise. |
+| PostgreSQL indisponible | Arrêt du cluster candidat et constat d’échec de la sonde de disponibilité avant restauration. |
+
+La recette opérationnelle en VM emploie les fixtures PASS et HUB du laboratoire historique, ainsi que les files calendrier, sync et outbox restaurées. Les parcours complémentaires PASS multipage et tronqué, COMPÉTENCES partielles, classement GPA et moyenne et interface Résultats sont vérifiés par les suites du candidat scellé. Ils exigent encore un rejeu intégré avant une qualification Linux complète au sens de la séquence ci-dessus.
+
+## Résultat des essais dédiés du 26 novembre 2026
+
+- Les deux archives sources coïncident avec les exports Git exacts. Le bundle 0033 et sa copie roundtrip passent le contrôle des 122 fichiers. L’ISO du troisième essai a été relu et scellé à l’ancien chemin `/tmp/botnote-0033-linux-cycle3/qualification.iso`. Les 17 tests de supervision et de contrat passent, ainsi que ShellCheck. Le rejeu PostgreSQL 15 local réussit la migration, l’écriture 0033, la restauration chiffrée 0029 et une écriture par `39b9e2e`. Les 128 tests académiques ciblés réussissent aussi en local.
+- Cycle 1. Le superviseur a atteint le délai de 900 s avant les preuves cloud-init. Cycle 2. L’isolement est confirmé et l’installation des paquets se termine. Le journal cloud-init du disque jetable indique `EIO` sur la sortie directe vers `ttyAMA0`. La journalisation par `tee` est rétablie dans l’ISO suivant.
+- Cycle 3. L’isolement et la fin de l’installation hors ligne sont observés sur la console. QEMU cesse de progresser avant la preuve d’installation des deux runtimes. Le temps CPU et la taille du disque jetable sont restés fixes pendant plus de deux minutes. Le lanceur a constaté l’absence de preuve terminale après l’arrêt demandé de QEMU. La cause de l’arrêt de progression reste à établir.
+- Les trois rapports du superviseur confirment la suppression de l’overlay. Les journaux et leurs empreintes étaient conservés sous `/tmp/botnote-0033-linux-cycle{1,2,3}/vm/`, effacés lors du redémarrage. Aucun runner temporaire n’a été créé.
+- Budget dédié 0033 consommé **3/3**. **NO-GO Linux/systemd**. Les cinq scénarios opérationnels restent à exécuter jusqu’à leur preuve terminale. Les preuves PostgreSQL locales et les suites du candidat restent valides dans leur environnement. Le circuit `d4c6ac0` sur 0029 et les budgets historiques sont préservés. CT9203, CT105 et les portails réels sont restés hors intervention.
+- Après revue, le support vérifie explicitement l’arrêt des unités capables d’écrire et l’absence de connexions au cluster 0029 restauré avant de l’arrêter. L’ISO corrigé avait été scellé à l’ancien chemin `/tmp/botnote-0033-linux-support/qualification.iso` puis exécuté lors de la reprise ci-dessous.
+
+## Reprise avec un budget Linux distinct
+
+- Le dernier journal série historique contient des échecs de vidage et de fermeture de `guest.qcow2` portant `No space left on device` après le signal d’arrêt. La cause du blocage antérieur reste indéterminée. Le lanceur 0033 exige 2 Gio libres sur le volume de preuve avant de créer l’overlay. Il demande à QEMU de signaler les erreurs d’écriture au guest et rejette une preuve terminale accompagnée d’un `ENOSPC` QEMU.
+- L’ISO d’origine correspond à `7e03e0cfce43e1af326b0067f35b8a7c4cdfadb1b1efad577db14a9fa3763d67`. Le manifeste interne est valide et les deux sources embarquées correspondent octet pour octet aux exports Git `39b9e2e` et `4c05906`.
+- Essai 1 du nouveau budget, `/tmp/botnote-0033-linux-retry-1/vm`. Démarrage sans NIC, installation Debian et compilation Python atteintes. L’installation des runtimes échoue sur la dépendance de build `packaging>=24.0` demandée par `wheel`. Extinction et retrait de l’overlay vérifiés. L’installateur retire `wheel` de l’environnement d’exécution, qui installe des wheels préconstruits, et conserve les verrous applicatifs et les artefacts des deux releases.
+- Le rejeu local confirme 126 tests académiques, deux parcours de classement PostgreSQL et cinq scénarios Chromium, plus la migration et la restauration chiffrée avec lecture et écriture par le code exact de `39b9e2e`. Les journaux avaient été scellés à l’ancien chemin `/tmp/botnote-0033-linux-retry-local`.
+- Essai 2, `/tmp/botnote-0033-linux-retry-2/vm`. Les deux runtimes s’installent et le cluster témoin atteint 0029. Le chargement des fixtures échoue sous l’identité PostgreSQL qui hérite du répertoire du support réservé à root. L’extinction et le retrait de l’overlay sont vérifiés. Le script corrigé démarre dans un répertoire traversable et transmet la fixture sous contrôle de root par l’entrée standard.
+- Le seuil historique S04 de reprise des files commence juste avant le démarrage des workers, suivant la [fiche Phase 1.3](decisions/phase-1.3-fiche-approbation-recette-isolee.md). Le lanceur 0033 mesure aussi la restauration depuis le point d’interruption jusqu’à la quiescence vérifiée du cluster restauré.
+- Essai 3, démarré à 20 h 16 CET sur un troisième ISO dont le manifeste et le script invité ont été vérifiés avant lancement. À 20 h 20 CET, le guest sans NIC avait terminé l’installation Debian et QEMU était encore actif. Le redémarrage de l’hôte à 20 h 45 a effacé le worktree temporaire, les ISO et les journaux de `/tmp`. Le résultat terminal du troisième essai est indéterminé. Le chemin d’overlay a disparu avec `/tmp` et aucun processus QEMU de recette n’est actif. La preuve que le superviseur a effectué son nettoyage reste indisponible pour cet essai.
+- Les extraits récupérés dans la session Codex sont répertoriés et scellés dans `tmp/release-0033-reprise-20261126/extraits.sha256` sous le dépôt principal. Les deux premières issues et leur nettoyage avaient été vérifiés avant le redémarrage. Les extraits conservent ces observations et la dernière observation de l’essai 3. Les journaux complets et les manifestes originaux de `/tmp` restent indisponibles.
+- Nouveau budget consommé **3/3**. **NO-GO Linux/systemd**. La bascule, les interruptions, le retour vers `39b9e2e` et le rejeu métier complet en invité restent à prouver. La restauration chiffrée et la lecture-écriture 0029 sont prouvées dans le rejeu PostgreSQL local. Les cinq scénarios Chromium ont tourné localement avec des fixtures synthétiques.
