@@ -8,6 +8,8 @@ from time import monotonic, sleep
 LAB = Path("/run/botnote-lab")
 MODE = LAB / "business-mode"
 GOLDEN = Path("/opt/botnote-lab/support/golden")
+PASS_PROFILE_ENTRY = "/opdotnet/eplug/annuaire/accueil.aspx"
+PASS_PROFILE_DOSSIER = "/opdotnet/eplug/annuaire/navigation/dossier/synthetic.opx"
 
 
 def official_row(code, credits):
@@ -19,14 +21,22 @@ def official_row(code, credits):
 
 
 def fixture_response(host, path, cookie):
-    if host == "pass.imt-atlantique.fr" and path == "/opdotnet/eplug/annuaire/accueil.aspx":
-        fields = {"PRENOM": "Fixture", "NOM": "Student", "IMTA_CAMPUS_COUR": "Rennes",
-                  "IMTA_CURSUS_PRIMO_INSCRIPTION": "FIP", "IMTA_DATE_SORTIE_PREV": "2028"}
-        profile = "".join(
-            f'<div id="{field}"></div><div class="form_fieldValue">{value}</div>'
-            for field, value in fields.items()
-        )
-        return profile, "text/html"
+    if host == "pass.imt-atlantique.fr":
+        if path == PASS_PROFILE_ENTRY:
+            return f'<iframe id="frm0" src="{PASS_PROFILE_DOSSIER}"></iframe>', "text/html"
+        if path == PASS_PROFILE_DOSSIER:
+            fields = {
+                "PRENOM": "Fixture",
+                "NOM": "Student",
+                "IMTA_CAMPUS_COUR": "Rennes",
+                "IMTA_CURSUS_PRIMO_INSCRIPTION": "FIP",
+                "IMTA_DATE_SORTIE_PREV": "2028",
+            }
+            profile = "".join(
+                f'<div id="{field}"></div><div class="form_fieldValue">{value}</div>'
+                for field, value in fields.items()
+            )
+            return profile, "text/html"
     if not MODE.exists():
         return None
     mode = MODE.read_text()
