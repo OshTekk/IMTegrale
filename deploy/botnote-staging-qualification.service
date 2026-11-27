@@ -1,0 +1,18 @@
+[Unit]
+Description=Qualify a prepared IMTegrale staging tuple with synthetic academic fixtures
+
+[Service]
+Type=oneshot
+User=botnote-qualification
+WorkingDirectory=/opt/botnote-staging/candidate/source
+Environment=PATH=/usr/lib/postgresql/15/bin:/usr/bin:/bin
+Environment=BOTNOTE_ENVIRONMENT=test
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/botnote-staging/candidate/runtime/bin/python scripts/qualify_academic_release.py
+TimeoutStartSec=120
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+NoNewPrivileges=yes

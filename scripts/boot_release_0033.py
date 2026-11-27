@@ -10,7 +10,6 @@ from pathlib import Path
 from boot_qualification_offline import CLOCK, CLOUD_INIT, boot
 from supervise_qualification import positive_timeout, supervise
 
-
 LOSS_SCENARIOS = (b"worker-loss", b"postgres-loss")
 
 
@@ -29,7 +28,10 @@ def loss_steps(scenario):
         )
         yield rb"WORKER_FROZEN pid=(?P<frozen_pid>[1-9][0-9]{0,9}) state=T at_cs=(?P<frozen>[0-9]{1,12})"
         yield rb"WORKER_HEARTBEAT at_cs=(?P<heartbeat>[0-9]{1,12}) sql=present"
-        yield rb"WORKER_OBSERVED pid=(?P<observed_pid>[1-9][0-9]{0,9}) state=T at_cs=(?P<observed>[0-9]{1,12}) sql=unchanged"
+        yield (
+            rb"WORKER_OBSERVED pid=(?P<observed_pid>[1-9][0-9]{0,9}) state=T"
+            rb" at_cs=(?P<observed>[0-9]{1,12}) sql=unchanged"
+        )
         yield rb"WORKER_KILLED pid=(?P<killed_pid>[1-9][0-9]{0,9}) signal=SIGKILL gone=yes"
     else:
         yield rb"POSTGRES_STOPPED mode=fast postmaster_pid=absent"
@@ -58,7 +60,10 @@ def proof_steps():
     for scenario in (b"nominal", b"after-migration", b"after-switch", b"worker-loss", b"postgres-loss"):
         yield rb"MIGRATED " + scenario + rb" 0029,0030,0031,0032,0033"
         if scenario == b"nominal":
-            yield rb"BUSINESS pass=11\.68 truncated=preserved competences=partial rankings=gpa,average results=isolated"
+            yield (
+                rb"BUSINESS pass=11\.68 truncated=preserved competences=partial"
+                rb" rankings=gpa,average results=isolated"
+            )
         if scenario != b"after-migration":
             yield rb"ACTIVE " + scenario
         loss = scenario in LOSS_SCENARIOS
@@ -79,7 +84,12 @@ SEQUENCE = tuple(re.compile(PREFIX + step) for step in proof_steps())
 LOSS_RECORDS = tuple(
     re.compile(PREFIX + step)
     for scenario in LOSS_SCENARIOS
-    for step in (*loss_steps(scenario), rb"INTERRUPTED " + scenario, recovery_step(scenario), rollback_step(scenario))
+    for step in (
+        *loss_steps(scenario),
+        rb"INTERRUPTED " + scenario,
+        recovery_step(scenario),
+        rollback_step(scenario),
+    )
 )
 COMMON_FAILURE = (
     rb"prepare|activate|clock|web_pid|ready_before_(?:transport|http)|writers_not_(?:stopped|quiet)"
@@ -98,6 +108,44 @@ LOSS_FAILURE = re.compile(
 POWEROFF = re.compile(CLOCK + rb"reboot: Power down")
 BASE_SHA256 = "97a181ea6e74f7621cea6fa8db4fc5062e21ae4ea163e3ca978f3ea378a3cc0d"
 MIN_FREE_BYTES = 2 << 30
+PHASE3_RECORDS = (
+    b"BOTNOTE_PHASE3_APT dry_run=yes packages=unchanged",
+    b"BOTNOTE_PHASE3_TIMER trigger=elapsed golden=pass soupsieve=4.0,4.1.3",
+    b"BOTNOTE_PHASE3_MANUAL golden=pass",
+    b"BOTNOTE_PHASE3_TIMER_CLEANUP disabled=yes inactive=yes",
+    b"BOTNOTE_PHASE3_ATOMIC revision=0029",
+    b"BOTNOTE_PHASE3_SEAL tampered=rejected quiescent=yes",
+    b"BOTNOTE_PHASE3_DUMP restored=0029 witness_data=equal",
+    *(
+        b"BOTNOTE_PHASE3_ATOMIC revision=" + revision
+        for revision in b"0033 0029 0029 0033 0029 0033 0029 0033 0029".split()
+    ),
+)
+
+
+def phase3_records_complete(path):
+    observed = []
+    origins = set()
+    with path.open("rb") as output:
+        for raw in output:
+            line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
+            if POWEROFF.fullmatch(line):
+                break
+            if not line.startswith(b"BOTNOTE_PHASE3_"):
+                continue
+            if not raw.endswith(b"\n"):
+                return False
+            origin = CLOUD_INIT.match(raw) is not None
+            if observed and line == observed[-1] and origin not in origins:
+                origins.add(origin)
+                continue
+            observed.append(line)
+            origins = {origin}
+    return tuple(observed) == PHASE3_RECORDS
+
+
+def phase3_guest_completed(path):
+    return guest_completed(path) and phase3_records_complete(path)
 
 
 def loss_evidence_valid(fields):
@@ -197,6 +245,7 @@ def main():
     for option in ("base", "seed", "bios"):
         parser.add_argument(f"--{option}", required=True, type=Path)
     parser.add_argument("--timeout", required=True, type=positive_timeout)
+    parser.add_argument("--phase3", action="store_true", help="require the additional Phase 3 guest proof")
     options = parser.parse_args()
     base, seed, bios = (path.resolve(strict=True) for path in (options.base, options.seed, options.bios))
     inputs = [str(path) for path in (base, seed, bios)]
@@ -211,9 +260,12 @@ def main():
     volume_path = next(path for path in (evidence, *evidence.parents) if path.is_dir())
     available = shutil.disk_usage(volume_path).free
     if available < MIN_FREE_BYTES:
-        parser.error(f"insufficient host storage for QEMU overlay: {available} bytes free, need {MIN_FREE_BYTES}")
+        parser.error(
+            f"insufficient host storage for QEMU overlay: {available} bytes free, need {MIN_FREE_BYTES}"
+        )
     command = [sys.executable, "-B", str(Path(__file__).resolve()), "--boot", *inputs]
-    status = supervise(options.evidence, command, options.timeout, guest_completed)
+    verifier = phase3_guest_completed if options.phase3 else guest_completed
+    status = supervise(options.evidence, command, options.timeout, verifier)
     seal_evidence(options.evidence)
     return status
 

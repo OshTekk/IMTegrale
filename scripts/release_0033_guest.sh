@@ -124,9 +124,20 @@ select_release() {
     if test "$revision" = 0029; then rm -f /etc/systemd/system/botnote-web.socket; fi
     prepare_roles "$runtime" "$cluster"
     queue_units "$runtime"
+    if test -d "$media/phase3"; then
+        /usr/bin/python3 "$media/phase3/phase3_release.py" /opt/botnote "$revision"
+        test "$(readlink /opt/botnote/current)" = "releases/$revision"
+        test "$(readlink -e /opt/botnote/current/source)" = "$runtime/source"
+        test "$(readlink -e /opt/botnote/current/frontend)" = "$runtime/frontend"
+        test "$(readlink -e /opt/botnote/runtime)" = "$runtime/runtime"
+        test "$(stat -c '%i' /opt/botnote/runtime)" = "$runtime_alias_inode"
+        printf 'BOTNOTE_PHASE3_ATOMIC revision=%s\n' "$revision"
+    fi
     lab_web "$runtime" "$cluster" "$revision"
-    test "$(readlink /opt/botnote/current)" = "$runtime/source"
-    test "$(readlink /opt/botnote/runtime)" = "$runtime/runtime"
+    if ! test -d "$media/phase3"; then
+        test "$(readlink /opt/botnote/current)" = "$runtime/source"
+        test "$(readlink /opt/botnote/runtime)" = "$runtime/runtime"
+    fi
     local units=(botnote-web.service botnote-sync-worker.service botnote-job-worker@calendar.service botnote-scheduler.service)
     if test "$revision" = 0033; then units+=(botnote-web.socket); fi
     systemd-analyze verify "${units[@]}"
@@ -137,17 +148,19 @@ assert_quiet() {
 }
 
 fingerprint() {
-    pguser "$pg/pg_dump" -h "$root/$1/socket" -d botnote_test --no-owner --no-privileges \
-        --restrict-key=BotnoteSynthetic | sha256sum | cut -d ' ' -f 1
+    local cluster=$1
+    shift
+    pguser "$pg/pg_dump" -h "$root/$cluster/socket" -d botnote_test --no-owner --no-privileges \
+        --restrict-key=BotnoteSynthetic "$@" | sha256sum | cut -d ' ' -f 1
 }
 
 sequence() { sql "$1" -c 'SELECT last_value,is_called FROM pass_system_state_id_seq'; }
 identifier() { sql "$1" -c 'SELECT system_identifier FROM pg_control_system()'; }
 
 restore() {
+    sha256sum --status -c "$root/dump.sha256" || return 1
     make_cluster "$1"
     test "$(identifier "$1")" != "$witness_id"
-    sha256sum --status -c "$root/dump.sha256"
     age --decrypt -i "$root/identity" "$root/dump.encrypted" |
         pguser "$pg/pg_restore" --single-transaction --exit-on-error --no-acl \
             -h "$root/$1/socket" -d botnote_test
@@ -176,6 +189,11 @@ with SessionLocal.begin() as db:
                                   idempotency_key=f"fixture-{status}"))
 PY
 lab_prepare
+if test -d "$media/phase3"; then
+    ln -s /opt/botnote-lab /opt/botnote/releases
+    ln -s current/runtime /opt/botnote/runtime
+    runtime_alias_inode=$(stat -c '%i' /opt/botnote/runtime)
+fi
 select_release "$old" witness 0029
 "$old/runtime/bin/python" "$media/app-client.py" baseline "$root/witness/socket"
 stop_writers
@@ -188,12 +206,31 @@ witness_id=$(identifier witness)
 witness_hash=$(fingerprint witness)
 witness_sequence=$(sequence witness)
 age-keygen -o "$root/identity" 2>/dev/null
+assert_quiet witness
 pguser "$pg/pg_dump" -Fc -h "$root/witness/socket" -d botnote_test |
     age --encrypt -r "$(age-keygen -y "$root/identity")" -o "$root/dump.encrypted"
 sha256sum "$root/dump.encrypted" > "$root/dump.sha256"
 cat "$root/dump.sha256"
+if test -d "$media/phase3"; then
+    assert_quiet witness
+    test "$(fingerprint witness)" = "$witness_hash"
+    test "$(sequence witness)" = "$witness_sequence"
+    witness_data=$(fingerprint witness --data-only)
+    mv "$root/dump.encrypted" "$root/dump.original"
+    printf 'invalid ciphertext\n' > "$root/dump.encrypted"
+    if restore tampered; then exit 1; fi
+    test ! -e "$root/tampered"
+    mv "$root/dump.original" "$root/dump.encrypted"
+    echo 'BOTNOTE_PHASE3_SEAL tampered=rejected quiescent=yes'
+fi
 restore restored
 restored_hash=$(fingerprint restored)
+if test -d "$media/phase3"; then
+    assert_quiet restored
+    restored_data=$(fingerprint restored --data-only)
+    check phase3.restore.witness-data test "$restored_data" = "$witness_data"
+    echo 'BOTNOTE_PHASE3_DUMP restored=0029 witness_data=equal'
+fi
 stop_cluster restored
 rm -rf -- "$root/restored"
 echo 'BOTNOTE_0033_WITNESS 0029'

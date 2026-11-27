@@ -85,6 +85,9 @@ def main() -> int:
                     check=False,
                 )
                 return result.returncode
+            except subprocess.CalledProcessError:
+                print((root / "bootstrap.log").read_text(errors="replace"), file=sys.stderr, end="")
+                raise
             finally:
                 if started:
                     # Stop only the cluster this invocation created before deleting it.

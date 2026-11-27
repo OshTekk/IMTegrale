@@ -1,4 +1,4 @@
-# STATE — 27 novembre 2026
+# STATE — 28 novembre 2026
 
 ## État actuel et commits certifiés
 
@@ -21,7 +21,7 @@
 - ISO de collecte reconstruit depuis `9ebe542` et vérifié hors ligne. 412 fichiers relus, 26 tests, trois relectures synthétiques et 16 manifestes historiques PASS. Média et lanceur scellés dans `tmp/release-0033-loss-iso.7dcSRSDn/` sous le dépôt principal. Aucune VM démarrée. [Preuves](docs/release-0033-recette.md#iso-de-collecte-vérifié-hors-ligne).
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
-- Phase 3, contrôle académique local `scripts/qualify_academic_release.py`. Golden Fixtures PASS, connecteur HUB/CAS, import partiel et rang GPA/moyenne sur PostgreSQL jetable. Une suite absente ou ignorée bloque le contrôle.
+- Phase 3 maintenance depuis `dc67e81`. Timer et lancement manuel PASS sur Debian sans NIC avec Soup Sieve 4.1.3, 126 tests académiques et deux scénarios PostgreSQL. Bascule à lien unique et rollback scellé sous quiescence PASS sur macOS/PostgreSQL 15. APT dry-run PASS. Recette Linux intégrée partielle, budget **3/3** consommé et nettoyage vérifié. [Preuves](docs/phase3-maintenance.md#résultats-du-28-novembre-2026).
 - Correctif local COMPÉTENCES. Ignorer les UE en attente sans grade ni crédits prévus ou acquis. Préserver les rejets de crédits réellement invalides et la fraîcheur publiée. 1 317 tests backend, 2 scénarios PostgreSQL et 80 tests ciblés après application du parseur sur une copie jetable de `39b9e2e`. Preuves sous `tmp/competences-pending-ects/`. NO-GO maintenu.
 ## Pièges et invariants
 
@@ -36,9 +36,9 @@
 - Le lanceur 0033 vérifie la marge du volume APFS de l’overlay et refuse une preuve avec `ENOSPC`. Pour les runtimes, installer uniquement les outils nécessaires aux wheels déjà construites.
 - Sceller et conserver les journaux, médias et diffs nécessaires à la suite dans un dossier ignoré hors `/tmp`. Le redémarrage du 26 novembre a supprimé les originaux de l’essai dédié.
 - La fixture de profil PASS doit servir `iframe#frm0` à l’entrée de l’annuaire, puis les champs officiels à l’URL `.opx` du dossier sur la même origine. Le contrat client et la validation du classement restent applicables.
-- Le scénario de perte du worker exige un heartbeat avant injection, un processus principal arrêté et un heartbeat stable sur 35 s. Toute absence ou erreur SQL a son propre diagnostic.
+- Le scénario de perte du worker exige un heartbeat avant injection, un processus principal arrêté et un heartbeat stable sur 35 s. PostgreSQL peut reformater les casts en restaurant le schéma. Comparer les données au témoin et l’empreinte intégrale entre restaurations neuves.
 ## Prochain jalon
 - Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
-- Prochain chantier Phase 3. `unattended-upgrades`, timer `systemd`, qualification des dépendances avec les Golden Fixtures, déploiement atomique et rollback sur dump vérifié sous quiescence.
+- Prochain jalon Phase 3. Rejouer en VM isolée la bascule et les cinq retours sur le média corrigé avec un budget distinct. Qualifier ensuite un plan APT exact et sa reprise sous quiescence. Mise en service **NO-GO**.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.

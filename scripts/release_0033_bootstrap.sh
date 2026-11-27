@@ -63,6 +63,11 @@ for revision in 0029 0033; do
 done
 chmod -R a+rX "$interpreter" /opt/botnote-lab/{0029,0033}
 echo 'BOTNOTE_0033_RUNTIMES 0029 0033'
+if test -f phase3/guest.sh; then
+    # shellcheck source=scripts/phase3_guest.sh
+    source phase3/guest.sh
+    phase3_prepare
+fi
 bash guest.sh
 sync
 systemctl poweroff --no-block
