@@ -1,4 +1,4 @@
-# STATE — 26 novembre 2026
+# STATE — 27 novembre 2026
 
 ## État actuel et commits certifiés
 
@@ -12,6 +12,7 @@
 - Candidat de release 0033, reviewer PASS pour l'intégration et la préparation. 1 319 tests backend, 137 PostgreSQL, 206 Vitest et 127 Chromium réussis. Couverture combinée 90,23 % lignes et 75,57 % branches. La mise en service reste **NO-GO**. [Recette](docs/release-0033-recette.md).
 - Support Linux distinct sur `codex/full-release-0033` depuis `4c059060`. Sources, wheels et frontends 0029 et 0033 scellés. 17 tests de supervision et de contrat, 128 tests académiques et rejeu PostgreSQL 15 avec restauration chiffrée PASS en local. VM dédiée **3/3**, arrêt avant les services et nettoyage attesté. Reviewer REJECT pour la qualification VM. [Preuves](docs/release-0033-recette.md#résultat-des-essais-dédiés-du-26-novembre-2026).
 - Nouveau budget 0033 consommé **3/3**. `ENOSPC` au vidage de l’overlay après le signal d’arrêt historique. Cause du blocage initial indéterminée. ISO d’origine vérifié. Essai 1 bloqué par `wheel`, essai 2 par le répertoire de travail PostgreSQL après migration initiale 0029. Essai 3 observé après installation Debian, sans preuve terminale conservée après le redémarrage de l’hôte. [Preuves](docs/release-0033-recette.md#reprise-avec-un-budget-linux-distinct).
+- Reprise locale du 27 novembre. Artefacts reconstruits depuis `39b9e2e` et `4c059060`, ISO et entrées hôte scellés hors `/tmp`, 239 fichiers relus dans l’ISO. 20 tests et trois parcours synthétiques de collecte PASS. Aucun démarrage VM. [Preuves et empreintes](docs/release-0033-recette.md#préparation-durable-du-27-novembre-2026).
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
 - Phase 3, contrôle académique local `scripts/qualify_academic_release.py`. Golden Fixtures PASS, connecteur HUB/CAS, import partiel et rang GPA/moyenne sur PostgreSQL jetable. Une suite absente ou ignorée bloque le contrôle.
@@ -32,7 +33,7 @@
 
 ## Prochain jalon
 
-- Release complète 0033 sur `4c059060`. **NO-GO Linux/systemd** et mise en service. Préparer les artefacts et preuves dans un dossier durable. Une nouvelle exécution Linux exige un nouveau budget explicite. [Recette](docs/release-0033-recette.md).
+- Release complète 0033 sur `4c059060`. **NO-GO Linux/systemd** et mise en service. Attendre un nouveau budget explicite avant tout démarrage. Revalider alors les empreintes et conserver les preuves du nouveau cycle dans un dossier durable distinct. [Recette](docs/release-0033-recette.md).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
 - Prochain chantier Phase 3. `unattended-upgrades`, timer `systemd`, qualification des dépendances avec les Golden Fixtures, déploiement atomique et rollback sur dump vérifié sous quiescence.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.

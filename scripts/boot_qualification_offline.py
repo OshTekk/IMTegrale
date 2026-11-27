@@ -42,7 +42,7 @@ def guest_completed(path):
     return completed == len(GUEST_SEQUENCE)
 
 
-def boot(base, seed, bios):
+def boot(base, seed, bios, memory_mib="4096", disk_write_error="enospc"):
     overlay = Path.cwd() / "guest.qcow2"
     subprocess.run(
         ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, overlay], check=True
@@ -57,11 +57,11 @@ def boot(base, seed, bios):
         "-smp",
         "4",
         "-m",
-        "4096",
+        memory_mib,
         "-bios",
         bios,
         "-drive",
-        f"if=virtio,format=qcow2,file={overlay}",
+        f"if=virtio,format=qcow2,file={overlay},werror={disk_write_error}",
         "-device",
         "virtio-scsi-pci",
         "-drive",
