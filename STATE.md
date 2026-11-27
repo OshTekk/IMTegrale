@@ -38,7 +38,7 @@
 - La fixture de profil PASS doit servir `iframe#frm0` à l’entrée de l’annuaire, puis les champs officiels à l’URL `.opx` du dossier sur la même origine. Le contrat client et la validation du classement restent applicables.
 - Le scénario de perte du worker exige un heartbeat avant injection, un processus principal arrêté et un heartbeat stable sur 35 s. Toute absence ou erreur SQL a son propre diagnostic.
 ## Prochain jalon
-- Reprise sur `566d53e`. Scellés du média, du lanceur et des entrées hôte revérifiés. Dossier durable `tmp/release-0033-linux-loss-recette/` sous le dépôt principal. Aucun démarrage. **NO-GO Linux/systemd** et mise en service. Attendre un budget VM explicite, puis exécuter la recette et sceller chaque cycle dans ce dossier distinct. [Recette](docs/release-0033-recette.md#critères-linuxsystemd-pour-les-pertes-du-worker-et-de-postgresql).
+- Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
 - Prochain chantier Phase 3. `unattended-upgrades`, timer `systemd`, qualification des dépendances avec les Golden Fixtures, déploiement atomique et rollback sur dump vérifié sous quiescence.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.
