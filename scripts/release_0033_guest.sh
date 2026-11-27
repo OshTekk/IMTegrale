@@ -236,6 +236,52 @@ sync_heartbeat() {
     sql migrated -c "SELECT seen_at FROM runtime_heartbeats WHERE component='sync' AND state IN ('starting','ok')"
 }
 
+worker_loss_fail() {
+    printf 'BOTNOTE_ASSERT_FAIL id=worker_loss.%s\n' "$1" >&2
+    exit 1
+}
+
+worker_loss() {
+    local unit=botnote-sync-worker.service worker current state heartbeat observed deadline
+
+    # Type=simple can report the unit started before the worker publishes its first heartbeat.
+    deadline=$((SECONDS + 15))
+    while :; do
+        heartbeat=$(sync_heartbeat) || worker_loss_fail heartbeat_before_stop_read
+        if [[ -n $heartbeat ]]; then break; fi
+        if (( SECONDS >= deadline )); then
+            worker_loss_fail heartbeat_before_stop_missing
+        fi
+        sleep 1
+    done
+
+    worker=$(systemctl show "$unit" -p MainPID --value) || worker_loss_fail main_pid
+    [[ $worker =~ ^[1-9][0-9]*$ ]] || worker_loss_fail main_pid
+    systemctl kill -s SIGSTOP "$unit" || worker_loss_fail signal_stop
+    deadline=$((SECONDS + 5))
+    while :; do
+        state=$(ps -o stat= -p "$worker") || worker_loss_fail process_state_read
+        if [[ $state =~ ^[[:space:]]*T ]]; then break; fi
+        if (( SECONDS >= deadline )); then
+            worker_loss_fail process_not_stopped
+        fi
+        sleep 0.1
+    done
+
+    # Read again after the stop in case a heartbeat was committed during signal delivery.
+    heartbeat=$(sync_heartbeat) || worker_loss_fail heartbeat_after_stop_read
+    [[ -n $heartbeat ]] || worker_loss_fail heartbeat_after_stop_missing
+    sleep 35
+    observed=$(sync_heartbeat) || worker_loss_fail heartbeat_after_observation_read
+    [[ -n $observed ]] || worker_loss_fail heartbeat_after_observation_missing
+    [[ $observed == "$heartbeat" ]] || worker_loss_fail heartbeat_advanced
+    current=$(systemctl show "$unit" -p MainPID --value) || worker_loss_fail main_pid
+    [[ $current == "$worker" ]] || worker_loss_fail main_pid_changed
+    state=$(ps -o stat= -p "$worker") || worker_loss_fail process_state_read
+    [[ $state =~ ^[[:space:]]*T ]] || worker_loss_fail process_not_stopped
+    systemctl kill -s SIGKILL "$unit" || worker_loss_fail signal_kill
+}
+
 rollback() {
     local scenario=$1 started=$2 queues_started queues_seconds restore_seconds
     stop_writers
@@ -299,14 +345,7 @@ for scenario in nominal after-migration after-switch worker-loss postgres-loss; 
             test "$(systemctl show botnote-web.service -p MainPID --value)" = 0
             ;;
         worker-loss)
-            systemctl kill -s SIGSTOP botnote-sync-worker.service
-            worker=$(systemctl show botnote-sync-worker.service -p MainPID --value)
-            test "$(ps -o state= -p "$worker" | cut -c 1)" = T
-            heartbeat=$(sync_heartbeat)
-            test -n "$heartbeat"
-            sleep 35
-            test "$(sync_heartbeat)" = "$heartbeat"
-            systemctl kill -s SIGKILL botnote-sync-worker.service
+            worker_loss
             ;;
         postgres-loss)
             stop_cluster migrated

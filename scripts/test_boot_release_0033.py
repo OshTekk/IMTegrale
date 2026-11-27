@@ -104,6 +104,7 @@ class ReleaseProofTest(unittest.TestCase):
             b"".join(line for line in PROOF.splitlines(keepends=True) if b"_BUSINESS " not in line),
             PROOF + b"[  100.0] cloud-init[8]: BOTNOTE_0033_FAILED line=12\n",
             PROOF + b"BOTNOTE_ASSERT_FAIL id=restored.calendar\n",
+            PROOF + b"BOTNOTE_ASSERT_FAIL id=worker_loss.heartbeat_after_stop_missing\n",
             PROOF + b"qemu-system-aarch64: Failed flush: No space left on device\n",
             PROOF.replace(b"BOTNOTE_0033_ISOLATED\n", b"BOTNOTE_0033_ISOLATED\n" * 2),
             PROOF[:-1],
@@ -127,3 +128,107 @@ class ReleaseProofTest(unittest.TestCase):
         script = Path(__file__).with_name("release_0033_guest.sh").read_text()
         helper = "within_restore_budget() {" + script.split("\nwithin_restore_budget() {", 1)[1].split("\n}", 1)[0] + "\n}"
         subprocess.run(["bash", "-ec", f"{helper}\nSECONDS=119; within_restore_budget 0; ! within_restore_budget -1"], check=True)
+
+    def run_worker_loss(self, scenario):
+        script = Path(__file__).with_name("release_0033_guest.sh").read_text()
+        helpers = script.split("\nsync_heartbeat() {", 1)[1].split("\nrollback() {", 1)[0]
+        branch = script.split("\n        worker-loss)\n", 1)[1].split("\n            ;;", 1)[0]
+        sandbox = r'''
+set -Eeuo pipefail
+scenario=$1
+child=$2
+signal_sent=no
+retried=no
+window_elapsed=no
+systemctl() {
+    case "$1:$2" in
+        show:botnote-sync-worker.service)
+            if [[ $scenario == replaced && $window_elapsed == yes ]]; then
+                printf '%s\n' "$((child + 1))"
+            else
+                printf '%s\n' "$child"
+            fi
+            ;;
+        kill:-s)
+            printf 'signal=%s\n' "$3"
+            if [[ $scenario == never-stops ]]; then return 0; fi
+            kill -s "${3#SIG}" "$child"
+            if [[ $3 == SIGSTOP ]]; then
+                signal_sent=yes
+                local deadline=$((SECONDS + 2))
+                until [[ $(command ps -o state= -p "$child") =~ ^[[:space:]]*T ]]; do
+                    if (( SECONDS >= deadline )); then return 2; fi
+                    command sleep 0.01
+                done
+            fi
+            ;;
+        *) return 2 ;;
+    esac
+}
+ps() {
+    local state
+    state=$(command ps "$@") || return
+    if [[ $scenario == delayed-stop && $retried == no ]]; then
+        printf ' S\n'
+    elif [[ $scenario == delayed-stop ]]; then
+        printf '  %s\n' "$state"
+    else
+        read -r state <<< "$state"
+        printf '%s\n' "$state"
+    fi
+}
+sleep() {
+    if [[ $1 == 35 ]]; then
+        printf 'observation=35\n'
+        window_elapsed=yes
+    else
+        SECONDS=$((SECONDS + 1))
+        retried=yes
+    fi
+}
+sql() {
+    case $scenario in
+        missing-before-stop) return 0 ;;
+        missing-after-stop) if [[ $signal_sent == yes ]]; then return 0; fi ;;
+        read-error) if [[ $signal_sent == yes ]]; then return 2; fi ;;
+        missing-after-observation) if [[ $window_elapsed == yes ]]; then return 0; fi ;;
+        advanced) if [[ $window_elapsed == yes ]]; then printf 'new-heartbeat\n'; return 0; fi ;;
+    esac
+    printf 'synthetic-heartbeat\n'
+}
+'''
+        with subprocess.Popen(["sleep", "60"]) as worker:
+            try:
+                return subprocess.run(
+                    ["bash", "-c", f"{sandbox}\nsync_heartbeat() {{{helpers}\n{branch}",
+                     "fixture", scenario, str(worker.pid)],
+                    capture_output=True, text=True, timeout=15,
+                )
+            finally:
+                worker.kill()
+
+    def test_worker_loss_waits_for_delayed_and_padded_stopped_state(self):
+        result = self.run_worker_loss("delayed-stop")
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        self.assertEqual(result.stdout.splitlines(), ["signal=SIGSTOP", "observation=35", "signal=SIGKILL"])
+
+    def test_worker_loss_reports_missing_heartbeat_after_confirming_stop(self):
+        result = self.run_worker_loss("missing-after-stop")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout.splitlines(), ["signal=SIGSTOP"])
+        self.assertIn("BOTNOTE_ASSERT_FAIL id=worker_loss.heartbeat_after_stop_missing", result.stderr)
+
+    def test_worker_loss_rejects_unconfirmed_stop_and_invalid_heartbeats(self):
+        for scenario, diagnostic, events in (
+            ("never-stops", "process_not_stopped", ["signal=SIGSTOP"]),
+            ("missing-before-stop", "heartbeat_before_stop_missing", []),
+            ("read-error", "heartbeat_after_stop_read", ["signal=SIGSTOP"]),
+            ("missing-after-observation", "heartbeat_after_observation_missing", ["signal=SIGSTOP", "observation=35"]),
+            ("advanced", "heartbeat_advanced", ["signal=SIGSTOP", "observation=35"]),
+            ("replaced", "main_pid_changed", ["signal=SIGSTOP", "observation=35"]),
+        ):
+            with self.subTest(scenario=scenario):
+                result = self.run_worker_loss(scenario)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout.splitlines(), events)
+                self.assertIn(f"BOTNOTE_ASSERT_FAIL id=worker_loss.{diagnostic}", result.stderr)
