@@ -58,9 +58,7 @@ stop_cluster() {
 cleanup() {
     local status=$? cluster
     trap - EXIT
-    if (( status != 0 )); then
-        journalctl -u botnote-web.service -u botnote-sync-worker.service -u botnote-lab-portal.service --no-pager -n 35
-    fi
+    trap - ERR
     stop_writers || status=1
     if test "$(systemctl show botnote-lab-portal.service -p LoadState --value)" = loaded; then
         systemctl stop botnote-lab-portal.service || status=1
@@ -93,7 +91,7 @@ make_cluster() {
 sql() {
     local cluster=$1
     shift
-    pguser "$pg/psql" -XqAt -v ON_ERROR_STOP=1 -h "$root/$cluster/socket" -d botnote_test "$@"
+    pguser timeout 5 "$pg/psql" -XqAt -v ON_ERROR_STOP=1 -h "$root/$cluster/socket" -d botnote_test "$@"
 }
 
 as_migrator() {
@@ -200,9 +198,8 @@ stop_cluster restored
 rm -rf -- "$root/restored"
 echo 'BOTNOTE_0033_WITNESS 0029'
 
-ready() {
-    "$new/runtime/bin/python" - "$1" <<'PY'
-import sys
+ready_status() {
+    timeout 10 "$new/runtime/bin/python" - <<'PY'
 import requests
 
 with requests.Session() as session:
@@ -210,9 +207,14 @@ with requests.Session() as session:
     root = "/etc/botnote/mtls"
     session.verify = f"{root}/ca.crt"
     session.cert = (f"{root}/client.crt", f"{root}/client.key")
-    response = session.get("https://imtegrale.test:8443/health/ready", timeout=5)
-    assert response.status_code == int(sys.argv[1]), response.status_code
+    response = session.get("https://imtegrale.test:8443/health/ready", timeout=5, allow_redirects=False)
+    print(response.status_code)
 PY
+}
+
+ready() {
+    local status
+    status=$(ready_status 2>/dev/null) && test "$status" = "$1"
 }
 
 activate_candidate() {
@@ -221,7 +223,7 @@ activate_candidate() {
     "$new/runtime/bin/python" "$media/app-client.py" candidate "$root/migrated/socket" "$scenario"
     test "$(sql migrated -c 'SELECT count(*) > 0 FROM academic_imports')" = t
     systemctl start botnote-sync-worker.service
-    ready 200
+    case "$scenario" in worker-loss|postgres-loss) ;; *) ready 200 ;; esac
     for unit in botnote-web.service botnote-sync-worker.service; do
         pid=$(systemctl show "$unit" -p MainPID --value)
         test "$pid" -gt 0
@@ -232,87 +234,200 @@ activate_candidate() {
     done
 }
 
+loss_clock() {
+    local uptime seconds fraction
+    read -r uptime _ < /proc/uptime || return 1
+    [[ $uptime =~ ^([0-9]+)\.([0-9]{2})$ ]] || return 1
+    seconds=${BASH_REMATCH[1]}
+    fraction=${BASH_REMATCH[2]}
+    printf '%d\n' "$((10#$seconds * 100 + 10#$fraction))"
+}
+
+loss_fail() {
+    printf 'BOTNOTE_ASSERT_FAIL id=%s.%s line=%s\n' "${1//-/_}" "$2" "${3:-${BASH_LINENO[0]}}" >&2
+    exit 1
+}
+
+loss_ready() {
+    local scenario=$1 status
+    web_pid=$(systemctl show botnote-web.service -p MainPID --value 2>/dev/null) || loss_fail "$scenario" web_pid
+    [[ $web_pid =~ ^[1-9][0-9]*$ ]] || loss_fail "$scenario" web_pid
+    status=$(ready_status 2>/dev/null) || loss_fail "$scenario" ready_before_transport
+    [[ $status == 200 ]] || loss_fail "$scenario" ready_before_http
+    printf 'BOTNOTE_0033_LOSS_READY %s ready=200 web_pid=%s\n' "$scenario" "$web_pid"
+}
+
+loss_inject() {
+    injection_cs=$(loss_clock) || loss_fail "$1" clock
+    printf 'BOTNOTE_0033_LOSS_INJECT %s at_cs=%s\n' "$1" "$injection_cs"
+}
+
 sync_heartbeat() {
     sql migrated -c "SELECT seen_at FROM runtime_heartbeats WHERE component='sync' AND state IN ('starting','ok')"
 }
 
 worker_loss_fail() {
-    printf 'BOTNOTE_ASSERT_FAIL id=worker_loss.%s\n' "$1" >&2
-    exit 1
+    loss_fail worker-loss "$1" "${BASH_LINENO[0]}"
 }
 
 worker_loss() {
-    local unit=botnote-sync-worker.service worker current state heartbeat observed deadline
+    local unit=botnote-sync-worker.service worker current state heartbeat observed deadline now frozen waiting
+    loss_ready worker-loss
 
     # Type=simple can report the unit started before the worker publishes its first heartbeat.
-    deadline=$((SECONDS + 15))
+    waiting=$(loss_clock) || worker_loss_fail clock
+    deadline=$((waiting + 1500))
     while :; do
-        heartbeat=$(sync_heartbeat) || worker_loss_fail heartbeat_before_stop_read
+        heartbeat=$(sync_heartbeat 2>/dev/null) || worker_loss_fail heartbeat_before_stop_read
+        now=$(loss_clock) || worker_loss_fail clock
+        if (( now > deadline )); then worker_loss_fail heartbeat_before_stop_missing; fi
         if [[ -n $heartbeat ]]; then break; fi
-        if (( SECONDS >= deadline )); then
-            worker_loss_fail heartbeat_before_stop_missing
-        fi
+        if (( now == deadline )); then worker_loss_fail heartbeat_before_stop_missing; fi
         sleep 1
     done
 
-    worker=$(systemctl show "$unit" -p MainPID --value) || worker_loss_fail main_pid
+    worker=$(systemctl show "$unit" -p MainPID --value 2>/dev/null) || worker_loss_fail main_pid
     [[ $worker =~ ^[1-9][0-9]*$ ]] || worker_loss_fail main_pid
-    systemctl kill -s SIGSTOP "$unit" || worker_loss_fail signal_stop
-    deadline=$((SECONDS + 5))
+    loss_inject worker-loss
+    deadline=$((injection_cs + 500))
+    systemctl kill --kill-who=main -s SIGSTOP "$unit" 2>/dev/null || worker_loss_fail signal_stop
+    printf 'BOTNOTE_0033_WORKER_STOP pid=%s signal=SIGSTOP heartbeat=present wait_cs=%s\n' \
+        "$worker" "$((now-waiting))"
     while :; do
-        state=$(ps -o stat= -p "$worker") || worker_loss_fail process_state_read
+        state=$(ps -o stat= -p "$worker" 2>/dev/null) || worker_loss_fail process_state_read
+        now=$(loss_clock) || worker_loss_fail clock
+        if (( now > deadline )); then worker_loss_fail process_not_stopped; fi
         if [[ $state =~ ^[[:space:]]*T ]]; then break; fi
-        if (( SECONDS >= deadline )); then
-            worker_loss_fail process_not_stopped
-        fi
+        if (( now == deadline )); then worker_loss_fail process_not_stopped; fi
         sleep 0.1
     done
+    printf 'BOTNOTE_0033_WORKER_FROZEN pid=%s state=T at_cs=%s\n' "$worker" "$now"
 
     # Read again after the stop in case a heartbeat was committed during signal delivery.
-    heartbeat=$(sync_heartbeat) || worker_loss_fail heartbeat_after_stop_read
+    heartbeat=$(sync_heartbeat 2>/dev/null) || worker_loss_fail heartbeat_after_stop_read
     [[ -n $heartbeat ]] || worker_loss_fail heartbeat_after_stop_missing
+    frozen=$(loss_clock) || worker_loss_fail clock
+    printf 'BOTNOTE_0033_WORKER_HEARTBEAT at_cs=%s sql=present\n' "$frozen"
     sleep 35
-    observed=$(sync_heartbeat) || worker_loss_fail heartbeat_after_observation_read
+    now=$(loss_clock) || worker_loss_fail clock
+    (( now - frozen >= 3500 )) || worker_loss_fail observation_window
+    observed=$(sync_heartbeat 2>/dev/null) || worker_loss_fail heartbeat_after_observation_read
     [[ -n $observed ]] || worker_loss_fail heartbeat_after_observation_missing
     [[ $observed == "$heartbeat" ]] || worker_loss_fail heartbeat_advanced
-    current=$(systemctl show "$unit" -p MainPID --value) || worker_loss_fail main_pid
+    current=$(systemctl show "$unit" -p MainPID --value 2>/dev/null) || worker_loss_fail main_pid
     [[ $current == "$worker" ]] || worker_loss_fail main_pid_changed
-    state=$(ps -o stat= -p "$worker") || worker_loss_fail process_state_read
+    state=$(ps -o stat= -p "$worker" 2>/dev/null) || worker_loss_fail process_state_read
     [[ $state =~ ^[[:space:]]*T ]] || worker_loss_fail process_not_stopped
-    systemctl kill -s SIGKILL "$unit" || worker_loss_fail signal_kill
+    printf 'BOTNOTE_0033_WORKER_OBSERVED pid=%s state=T at_cs=%s sql=unchanged\n' "$current" "$now"
+    systemctl kill --kill-who=main -s SIGKILL "$unit" 2>/dev/null || worker_loss_fail signal_kill
+    now=$(loss_clock) || worker_loss_fail clock
+    deadline=$((now + 500))
+    while kill -0 "$worker" 2>/dev/null; do
+        now=$(loss_clock) || worker_loss_fail clock
+        (( now < deadline )) || worker_loss_fail process_survived_kill
+        sleep 0.1
+    done
+    printf 'BOTNOTE_0033_WORKER_KILLED pid=%s signal=SIGKILL gone=yes\n' "$worker"
+}
+
+postgres_loss() {
+    local candidate_id data socket status current witness_revision current_witness_id
+    loss_ready postgres-loss
+    candidate_id=$(identifier migrated 2>/dev/null) || loss_fail postgres-loss cluster_id
+    [[ $candidate_id =~ ^[1-9][0-9]{0,19}$ && $witness_id =~ ^[1-9][0-9]{0,19}$ &&
+       $candidate_id != "$witness_id" ]] || loss_fail postgres-loss cluster_id
+    data=$(sql migrated -c 'SHOW data_directory' 2>/dev/null) || loss_fail postgres-loss data_directory
+    [[ $data == "$root/migrated/data" ]] || loss_fail postgres-loss data_directory
+    socket=$(sql migrated -c 'SHOW unix_socket_directories' 2>/dev/null) || loss_fail postgres-loss socket_directory
+    [[ $socket == "$root/migrated/socket" ]] || loss_fail postgres-loss socket_directory
+    [[ -f $data/postmaster.pid ]] || loss_fail postgres-loss postmaster_pid_before
+    printf 'BOTNOTE_0033_POSTGRES_TARGET data=migrated/data socket=migrated/socket system_id=%s witness_id=%s\n' \
+        "$candidate_id" "$witness_id"
+    loss_inject postgres-loss
+    pguser "$pg/pg_ctl" -D "$data" -m fast -w -t 60 stop >/dev/null 2>&1 || loss_fail postgres-loss stop
+    [[ ! -e $data/postmaster.pid ]] || loss_fail postgres-loss postmaster_pid_after
+    printf 'BOTNOTE_0033_POSTGRES_STOPPED mode=fast postmaster_pid=absent\n'
+    current=$(systemctl show botnote-web.service -p MainPID --value 2>/dev/null) || loss_fail postgres-loss web_pid
+    [[ $current == "$web_pid" ]] || loss_fail postgres-loss web_pid_changed
+    status=$(ready_status 2>/dev/null) || loss_fail postgres-loss ready_after_transport
+    [[ $status == 503 ]] || loss_fail postgres-loss ready_after_http
+    current=$(systemctl show botnote-web.service -p MainPID --value 2>/dev/null) || loss_fail postgres-loss web_pid
+    [[ $current == "$web_pid" ]] || loss_fail postgres-loss web_pid_changed
+    witness_revision=$(sql witness -c 'SELECT version_num FROM alembic_version' 2>/dev/null) ||
+        loss_fail postgres-loss witness_unavailable
+    current_witness_id=$(identifier witness 2>/dev/null) || loss_fail postgres-loss witness_unavailable
+    [[ $witness_revision == 0029 && $current_witness_id == "$witness_id" ]] ||
+        loss_fail postgres-loss witness_unavailable
+    printf 'BOTNOTE_0033_POSTGRES_READY ready=503 web_pid=%s witness=0029\n' "$current"
 }
 
 rollback() {
     local scenario=$1 started=$2 queues_started queues_seconds restore_seconds
+    local queues_start_cs queues_end_cs end_cs now
+    loss_stage=rollback_stop
     stop_writers
     stop_cluster migrated
+    loss_stage=rollback_restore
     restore restored
     test "$(fingerprint restored)" = "$restored_hash"
+    loss_stage=rollback_select
     select_release "$old" restored 0029
+    loss_stage=rollback_business
     "$old/runtime/bin/python" "$media/app-client.py" restored "$root/restored/socket"
     : > /run/botnote-lab/portal.log
+    loss_stage=rollback_queues
+    if [[ -n $injection_cs ]]; then queues_start_cs=$(loss_clock); fi
     queues_started=$SECONDS
     systemctl start botnote-job-worker@outbox.service
     until test "$(telegram_calls)" = 1; do
-        test "$((SECONDS-queues_started))" -lt 120
+        if [[ -n $injection_cs ]]; then
+            now=$(loss_clock)
+            test "$((now-queues_start_cs))" -lt 12000
+        else
+            within_restore_budget "$queues_started"
+        fi
         sleep 1
     done
-    queue_restored_check
-    queues_seconds=$((SECONDS-queues_started))
-    test "$queues_seconds" -lt 120
+    if [[ -n $injection_cs ]]; then
+        queue_restored_check >/dev/null
+        queues_end_cs=$(loss_clock)
+    else
+        queue_restored_check
+        queues_seconds=$((SECONDS-queues_started))
+        test "$queues_seconds" -lt 120
+    fi
+    loss_stage=rollback_witness
     test "$(fingerprint witness)" = "$witness_hash"
     test "$(sequence witness)" = "$witness_sequence"
     assert_quiet witness
+    loss_stage=rollback_quiescence
     stop_writers
     assert_quiet restored
     stop_cluster restored
+    if [[ -n $injection_cs ]]; then end_cs=$(loss_clock); fi
     rm -rf -- "$root/migrated" "$root/restored"
     restore_seconds=$((SECONDS-started))
+    loss_stage=rollback_budget
+    if [[ -n $injection_cs ]]; then
+        printf 'BOTNOTE_0033_LOSS_RECOVERY %s end_cs=%s queues_start_cs=%s queues_end_cs=%s\n' \
+            "$scenario" "$end_cs" "$queues_start_cs" "$queues_end_cs"
+        test "$((end_cs-injection_cs))" -le 30000
+        test "$((queues_end_cs-queues_start_cs))" -lt 12000
+        restore_seconds=$(((end_cs-injection_cs)/100))
+        queues_seconds=$(((queues_end_cs-queues_start_cs)/100))
+    fi
     test "$restore_seconds" -le 300
     printf 'BOTNOTE_0033_ROLLBACK %s restore=%d queues=%d\n' "$scenario" "$restore_seconds" "$queues_seconds"
 }
 
 for scenario in nominal after-migration after-switch worker-loss postgres-loss; do
+    injection_cs=
+    case "$scenario" in
+        worker-loss|postgres-loss)
+            loss_stage=prepare
+            trap 'loss_fail "$scenario" "$loss_stage" "$LINENO"' ERR
+            ;;
+    esac
     stop_writers
     restore migrated
     test "$(fingerprint migrated)" = "$restored_hash"
@@ -320,6 +435,7 @@ for scenario in nominal after-migration after-switch worker-loss postgres-loss; 
     test "$(sequence migrated)" = "$witness_sequence"
     printf 'BOTNOTE_0033_MIGRATED %s 0029,0030,0031,0032,0033\n' "$scenario"
     if test "$scenario" != after-migration; then
+        loss_stage=activate
         activate_candidate "$scenario"
         printf 'BOTNOTE_0033_ACTIVE %s\n' "$scenario"
     fi
@@ -348,10 +464,19 @@ for scenario in nominal after-migration after-switch worker-loss postgres-loss; 
             worker_loss
             ;;
         postgres-loss)
-            stop_cluster migrated
-            ready 503
+            postgres_loss
             ;;
     esac
+    if [[ -n $injection_cs ]]; then
+        loss_stage=writers_not_stopped
+        stop_writers >/dev/null 2>&1
+        if [[ $scenario == worker-loss ]]; then
+            loss_stage=writers_not_quiet
+            assert_quiet migrated 2>/dev/null
+        fi
+        printf 'BOTNOTE_0033_LOSS_QUIESCED %s writers=stopped\n' "$scenario"
+    fi
     if test "$scenario" != nominal; then printf 'BOTNOTE_0033_INTERRUPTED %s\n' "$scenario"; fi
     rollback "$scenario" "$started"
+    trap - ERR
 done

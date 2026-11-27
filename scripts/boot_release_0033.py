@@ -11,6 +11,46 @@ from boot_qualification_offline import CLOCK, CLOUD_INIT, boot
 from supervise_qualification import positive_timeout, supervise
 
 
+LOSS_SCENARIOS = (b"worker-loss", b"postgres-loss")
+
+
+def loss_steps(scenario):
+    yield rb"LOSS_READY " + scenario + rb" ready=200 web_pid=(?P<web_pid>[1-9][0-9]{0,9})"
+    if scenario == b"postgres-loss":
+        yield (
+            rb"POSTGRES_TARGET data=migrated/data socket=migrated/socket"
+            rb" system_id=(?P<cluster_id>[1-9][0-9]{0,19}) witness_id=(?P<witness_id>[1-9][0-9]{0,19})"
+        )
+    yield rb"LOSS_INJECT " + scenario + rb" at_cs=(?P<injected>[0-9]{1,12})"
+    if scenario == b"worker-loss":
+        yield (
+            rb"WORKER_STOP pid=(?P<worker_pid>[1-9][0-9]{0,9}) signal=SIGSTOP heartbeat=present"
+            rb" wait_cs=(?P<heartbeat_wait>[0-9]{1,4})"
+        )
+        yield rb"WORKER_FROZEN pid=(?P<frozen_pid>[1-9][0-9]{0,9}) state=T at_cs=(?P<frozen>[0-9]{1,12})"
+        yield rb"WORKER_HEARTBEAT at_cs=(?P<heartbeat>[0-9]{1,12}) sql=present"
+        yield rb"WORKER_OBSERVED pid=(?P<observed_pid>[1-9][0-9]{0,9}) state=T at_cs=(?P<observed>[0-9]{1,12}) sql=unchanged"
+        yield rb"WORKER_KILLED pid=(?P<killed_pid>[1-9][0-9]{0,9}) signal=SIGKILL gone=yes"
+    else:
+        yield rb"POSTGRES_STOPPED mode=fast postmaster_pid=absent"
+        yield rb"POSTGRES_READY ready=503 web_pid=(?P<surviving_pid>[1-9][0-9]{0,9}) witness=0029"
+    yield rb"LOSS_QUIESCED " + scenario + rb" writers=stopped"
+
+
+def recovery_step(scenario):
+    return (
+        rb"LOSS_RECOVERY " + scenario + rb" end_cs=(?P<ended>[0-9]{1,12})"
+        rb" queues_start_cs=(?P<queues_start>[0-9]{1,12}) queues_end_cs=(?P<queues_end>[0-9]{1,12})"
+    )
+
+
+def rollback_step(scenario):
+    return (
+        rb"ROLLBACK " + scenario + rb" restore=(?P<restore_seconds>[0-9]|[1-9][0-9]|[12][0-9]{2}|300)"
+        rb" queues=(?P<queues_seconds>[0-9]|[1-9][0-9]|1[01][0-9])"
+    )
+
+
 def proof_steps():
     yield rb"ISOLATED"
     yield rb"RUNTIMES 0029 0033"
@@ -21,19 +61,73 @@ def proof_steps():
             yield rb"BUSINESS pass=11\.68 truncated=preserved competences=partial rankings=gpa,average results=isolated"
         if scenario != b"after-migration":
             yield rb"ACTIVE " + scenario
+        loss = scenario in LOSS_SCENARIOS
         if scenario == b"nominal":
             yield rb"STABLE seconds=(?:[6-9][0-9]|[1-9][0-9]{2,})"
         else:
+            if loss:
+                yield from loss_steps(scenario)
             yield rb"INTERRUPTED " + scenario
-        yield rb"ROLLBACK " + scenario + rb" restore=(?:[0-9]|[1-9][0-9]|[12][0-9]{2}|300) queues=(?:[0-9]|[1-9][0-9]|1[01][0-9])"
+        if loss:
+            yield recovery_step(scenario)
+        yield rollback_step(scenario)
     yield rb"CLEANUP"
 
 
 PREFIX = b"BOTNOTE_0033_"
 SEQUENCE = tuple(re.compile(PREFIX + step) for step in proof_steps())
+LOSS_RECORDS = tuple(
+    re.compile(PREFIX + step)
+    for scenario in LOSS_SCENARIOS
+    for step in (*loss_steps(scenario), rb"INTERRUPTED " + scenario, recovery_step(scenario), rollback_step(scenario))
+)
+COMMON_FAILURE = (
+    rb"prepare|activate|clock|web_pid|ready_before_(?:transport|http)|writers_not_(?:stopped|quiet)"
+    rb"|rollback_(?:stop|restore|select|business|queues|witness|quiescence|budget)"
+)
+LOSS_FAILURE = re.compile(
+    rb"BOTNOTE_ASSERT_FAIL id=(?:"
+    rb"(?:worker_loss|postgres_loss)\.(?:" + COMMON_FAILURE + rb")"
+    rb"|worker_loss\.(?:heartbeat_(?:before_stop|after_stop|after_observation)_(?:read|missing)"
+    rb"|main_pid(?:_changed)?|signal_(?:stop|kill)|process_(?:state_read|not_stopped|survived_kill)"
+    rb"|observation_window|heartbeat_advanced)"
+    rb"|postgres_loss\.(?:cluster_id|(?:data|socket)_directory|postmaster_pid_(?:before|after)"
+    rb"|stop|web_pid_changed|ready_after_(?:transport|http)|witness_unavailable)"
+    rb") line=[1-9][0-9]{0,5}"
+)
 POWEROFF = re.compile(CLOCK + rb"reboot: Power down")
 BASE_SHA256 = "97a181ea6e74f7621cea6fa8db4fc5062e21ae4ea163e3ca978f3ea378a3cc0d"
 MIN_FREE_BYTES = 2 << 30
+
+
+def loss_evidence_valid(fields):
+    injected = fields["injected"]
+    queues_start = fields["queues_start"]
+    queues_end = fields["queues_end"]
+    ended = fields["ended"]
+    restore_duration = ended - injected
+    queue_duration = queues_end - queues_start
+    if not (
+        injected <= queues_start <= queues_end <= ended
+        and restore_duration <= 30000
+        and queue_duration < 12000
+        and fields["restore_seconds"] == restore_duration // 100
+        and fields["queues_seconds"] == queue_duration // 100
+    ):
+        return False
+    if "worker_pid" in fields:
+        frozen = fields["frozen"]
+        heartbeat = fields["heartbeat"]
+        observed = fields["observed"]
+        return (
+            fields["worker_pid"] == fields["frozen_pid"] == fields["observed_pid"] == fields["killed_pid"]
+            and fields["heartbeat_wait"] <= 1500
+            and 0 <= frozen - injected <= 500
+            and frozen <= heartbeat
+            and observed - heartbeat >= 3500
+            and observed <= queues_start
+        )
+    return fields["cluster_id"] != fields["witness_id"] and fields["web_pid"] == fields["surviving_pid"]
 
 
 def guest_completed(path):
@@ -41,6 +135,7 @@ def guest_completed(path):
     powered_off = False
     previous = None
     sources = set()
+    fields = {}
     with path.open("rb") as output:
         for raw in output:
             line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
@@ -55,8 +150,16 @@ def guest_completed(path):
                 if line == previous and origin not in sources:
                     sources.add(origin)
                     continue
-                if completed == len(SEQUENCE) or not SEQUENCE[completed].fullmatch(line):
+                if completed == len(SEQUENCE):
                     return False
+                match = SEQUENCE[completed].fullmatch(line)
+                if match is None:
+                    return False
+                fields.update((key, int(value)) for key, value in match.groupdict().items())
+                if line.startswith(PREFIX + b"ROLLBACK "):
+                    if "injected" in fields and not loss_evidence_valid(fields):
+                        return False
+                    fields.clear()
                 completed += 1
                 previous = line
                 sources = {origin}
@@ -73,8 +176,18 @@ def sha256(path):
 
 
 def seal_evidence(evidence):
+    with (evidence / "output.log").open("rb") as serial, (evidence / "loss-evidence.log").open("xb") as loss:
+        for raw in serial:
+            if not raw.endswith(b"\n"):
+                continue
+            line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
+            if LOSS_FAILURE.fullmatch(line):
+                loss.write(line + b"\n")
+                break
+            if any(record.fullmatch(line) for record in LOSS_RECORDS):
+                loss.write(line + b"\n")
     with (evidence / "serial.sha256").open("x", encoding="ascii") as manifest:
-        for name in ("output.log", "supervisor.jsonl"):
+        for name in ("output.log", "supervisor.jsonl", "loss-evidence.log"):
             manifest.write(f"{sha256(evidence / name)}  {name}\n")
 
 
