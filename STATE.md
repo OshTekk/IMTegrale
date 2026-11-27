@@ -1,5 +1,4 @@
 # STATE — 28 novembre 2026
-
 ## État actuel et commits certifiés
 
 - Branche `codex/full-release-0033`, depuis `4c059060`. Le propriétaire autorise les tests locaux et les recettes synthétiques isolées dans [AGENTS.md](AGENTS.md). Les seuils S01 à S09 et les fixtures historiques sont dans le [manifeste](docs/decisions/phase-1.3-fiche-approbation-recette-isolee.md).
@@ -40,5 +39,6 @@
 ## Prochain jalon
 - Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
-- Prochain jalon Phase 3. Reproduire localement l’écart de `DropInPaths`, vérifier la liste exacte des drop-ins attendus et reconstruire le média. Rejouer les cinq retours et le nettoyage avec un nouveau budget VM explicite. Qualifier ensuite un plan APT exact et sa reprise sous quiescence. Mise en service **NO-GO**.
+- Phase 3, `DropInPaths` reproduit puis corrigé localement depuis `551f7c6`. Les 36 tests passent, dont quatre rejoués depuis les ISO. Média reconstruit et scellé, avec listes exactes pour le web, le socket et le worker. [Preuves](docs/phase3-maintenance.md#correction-locale-de-linspection-systemd).
+- Prochain jalon Phase 3. Rejouer les cinq retours et le nettoyage avec un nouveau budget VM explicite. Qualifier ensuite un plan APT exact et sa reprise sous quiescence. Mise en service **NO-GO**.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.

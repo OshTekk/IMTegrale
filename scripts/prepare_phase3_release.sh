@@ -59,22 +59,43 @@ Dir::Etc::sourcelist "/dev/null";
 Dir::Etc::sourceparts "-";
 Dir::State::lists "/var/lib/apt/botnote-empty-lists";
 EOF
-python3 - "$payload/services.sh" <<'PY'
+python3 - "$payload" <<'PY'
 import sys
 from pathlib import Path
 
-path = Path(sys.argv[1])
-text = path.read_text()
-for old, new in (
-    ('    ln -sfn "$runtime/source" /opt/botnote/current\n'
+payload = Path(sys.argv[1])
+for name, old, new in (
+    ('services.sh',
+     '    ln -sfn "$runtime/source" /opt/botnote/current\n'
      '    ln -sfn "$runtime/runtime" /opt/botnote/runtime\n', ''),
-    ('        printf \'BOTNOTE_FRONTEND_DIST=%s/frontend\\n\' "$runtime"\n',
+    ('services.sh',
+     '        printf \'BOTNOTE_FRONTEND_DIST=%s/frontend\\n\' "$runtime"\n',
      '        printf \'BOTNOTE_FRONTEND_DIST=/opt/botnote/current/frontend\\n\'\n'),
+    ('inspect.sh', '''    if test "$unit" = botnote-web.service; then
+        expected=/etc/systemd/system/botnote-web.service.d/qualification-probe.conf
+    else
+        expected=
+    fi
+''', '''    # systemd reports drop-ins in filename order. Check the full list for each unit.
+    case "$unit" in
+        botnote-web.service)
+            expected="/run/systemd/system/$unit.d/phase3-tuple.conf /etc/systemd/system/$unit.d/qualification-probe.conf"
+            ;;
+        botnote-web.socket)
+            expected=
+            ;;
+        botnote-sync-worker.service)
+            expected="/run/systemd/system/$unit.d/phase3-tuple.conf"
+            ;;
+        *) exit 1 ;;
+    esac
+'''),
 ):
+    path = payload / name
+    text = path.read_text()
     if text.count(old) != 1:
-        raise SystemExit('unexpected release fixture')
-    text = text.replace(old, new)
-path.write_text(text)
+        raise SystemExit(f'unexpected release fixture: {name}')
+    path.write_text(text.replace(old, new))
 PY
 COPYFILE_DISABLE=1 tar -cf "$stage/seed/payload.tar" -C "$payload" .
 (cd "$stage/seed" && shasum -a 256 payload.tar > payload.sha256)

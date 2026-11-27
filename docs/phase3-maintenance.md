@@ -18,7 +18,7 @@ La recette part de `dc67e81e7cabe8effe2cbf29300752e405ebd873` sur `codex/full-re
    bash scripts/prepare_phase3_release.sh "$iso_0033" "$wheels" "$debs" "$media"
    ```
 
-3. Lancer le superviseur ARM64 local avec un nouveau dossier de preuves. L’option `--phase3` exige les marqueurs propres au timer, à la bascule à lien unique et au dump altéré, en plus de la preuve complète 0033 et de l’extinction.
+3. Après autorisation explicite d’un nouveau budget VM, lancer le superviseur ARM64 local avec un nouveau dossier de preuves. L’option `--phase3` exige les marqueurs propres au timer, à la bascule à lien unique et au dump altéré, en plus de la preuve complète 0033 et de l’extinction.
 
    ```sh
    python3.12 -B scripts/boot_release_0033.py "$cycle" --phase3 \
@@ -40,3 +40,10 @@ La recette part de `dc67e81e7cabe8effe2cbf29300752e405ebd873` sur `codex/full-re
 - La migration nominale et les contrôles métier passent. L’assertion `candidate.inspect.drop-ins.botnote-web.service` arrête ensuite la recette. L’inspecteur embarqué compare exactement `DropInPaths` au seul `qualification-probe.conf` pour le web. La console confirme aussi la présence de `phase3-tuple.conf`, ajouté pour sélectionner le code via `current`. Le fichier `drop-ins.log` rapproche les extraits de l’ISO scellé et de la console. Aucun des cinq retours n’est atteint.
 - Le lanceur sort avec le code 1 après 257,929 s. La console atteste l’extinction et le superviseur confirme le retrait du répertoire de travail. Le processus QEMU et l’overlay du cycle sont absents. L’arrêt de services est visible sur la console. Le marqueur invité `BOTNOTE_0033_CLEANUP` est absent, donc le nettoyage complet dans l’invité reste à démontrer.
 - Le fichier `tmp/phase3-maintenance-0033/rejeu-38015d3/preuves-cycle.sha256` dans le dépôt principal scelle les preuves du cycle. SHA-256 `ff10f550c3163603feac28f99060890210d9c9607dcece5140321b3a7d3c8e6e`. Mise en service **NO-GO**, capture académique inactive et lignée `d4c6ac0` sur 0029. CT9203, CT105 et les portails réels sont restés hors intervention.
+
+## Correction locale de l’inspection systemd
+
+- Le test reproduit l’échec du service web depuis l’inspecteur de l’ancien ISO et les valeurs de la console scellée. Le média historique exige le seul `qualification-probe.conf` pour le web et une liste vide pour le socket et le worker. Le constructeur Phase 3 adapte l’inspecteur du média scellé. Le web exige `phase3-tuple.conf` suivi de `qualification-probe.conf`, le worker exige son `phase3-tuple.conf` et le socket garde sa liste vide. Les assertions comparent les chemins absolus dans l’ordre rapporté par systemd.
+- Le rejeu extrait les inspecteurs des deux ISO et vérifie aussi le rejet des chemins manquants, supplémentaires, dupliqués, du changement d’ordre et d’une erreur de `systemctl`. Les 36 tests passent en trois exécutions, avec quatre tests média lancés explicitement avec les chemins des ISO, 19 tests du lanceur, de la Phase 3 et du client PASS, puis 13 tests du superviseur. ShellCheck passe et les manifestes historiques vérifiés sont valides.
+- Le média est dans `tmp/phase3-maintenance-0033/drop-ins-local.3WwBKA/media/` sous le dépôt principal. L’ISO a pour SHA-256 `dff7e8228705e6df0b74957b94b73c4799a48786ed7f7acb21ed3488307887aa`. Les 459 entrées du payload ont été relues et seul le contenu d’`inspect.sh` diffère. Le SHA-256 de `preuves-locales.sha256` est `32985190793c8caff71e6e8293a7b185f58897aabe6963aa4fb6d22964d571ca`.
+- Aucun démarrage VM. Les cinq retours et le nettoyage invité restent à qualifier avec un nouveau budget explicite. Mise en service **NO-GO**, capture académique inactive et lignée `d4c6ac0` sur 0029. CT9203, CT105 et les portails réels sont hors intervention.
