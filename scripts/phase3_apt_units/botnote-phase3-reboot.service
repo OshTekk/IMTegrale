@@ -1,0 +1,6 @@
+[Unit]
+Description=Reboot the synthetic clone only after the sealed package transaction
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/lib/botnote-phase3/phase3_apt_actions.sh slot

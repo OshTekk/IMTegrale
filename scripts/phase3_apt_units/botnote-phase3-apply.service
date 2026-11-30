@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply the sealed package transaction on the synthetic 0029 clone
+ConditionPathExists=/var/lib/botnote-phase3/admission-closed
+ConditionPathExists=!/run/botnote-phase3-probe
+
+[Service]
+Type=oneshot
+StandardOutput=journal
+StandardError=journal
+ExecStart=/bin/bash /usr/local/lib/botnote-phase3/phase3_apt_apply.sh
+TimeoutStartSec=600

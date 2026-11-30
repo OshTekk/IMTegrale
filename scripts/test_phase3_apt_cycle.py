@@ -3,10 +3,11 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from phase3_apt_cycle import run_cycle
+from phase3_apt_cycle import rehearsal_clock, run_cycle
 
 
 TX = b"a" * 64
@@ -25,6 +26,19 @@ BOOT = (
     b"BOTNOTE_PHASE3_REBOOT_CLEANUP id=" + SECOND + b"\n" + POWER
 )
 RETURN = b"BOTNOTE_PHASE3_APT_RETURN transaction=" + TX + b" dump=" + DUMP + b"\n" + POWER
+
+
+class RehearsalClockTests(unittest.TestCase):
+    def test_dst_and_future_clock(self):
+        now = datetime(2026, 10, 24, 21, tzinfo=timezone.utc)
+        valid_until = datetime(2026, 10, 26, tzinfo=timezone.utc)
+        self.assertEqual(rehearsal_clock(now, valid_until, 360), "2026-10-25T02:54:00")
+
+    def test_cannot_choose_slot_outside_signed_validity(self):
+        now = datetime(2026, 11, 30, 21, tzinfo=timezone.utc)
+        valid_until = datetime(2026, 12, 1, 3, tzinfo=timezone.utc)
+        with self.assertRaises(ValueError):
+            rehearsal_clock(now, valid_until, 360)
 
 
 @unittest.skipUnless(shutil.which("qemu-img"), "qemu-img is unavailable")
@@ -81,6 +95,15 @@ class AptCycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.replay((POWER,))
         self.assertEqual(len(self.drives), 1)
+
+    def test_serial_login_prompt_before_proof_does_not_hide_it(self):
+        prompt = b"botnote-phase3-lab login: "
+        self.replay((prompt + CHECKPOINT, BOOT.replace(APPLIED, prompt + APPLIED), prompt + RETURN))
+
+    def test_prefixed_failure_after_clean_proof_still_blocks(self):
+        fail = b"botnote-phase3-lab login: BOTNOTE_PHASE3_APT_FAILED stage=resume\n"
+        with self.assertRaisesRegex(ValueError, "two-boot proof invalid"):
+            self.replay((CHECKPOINT, BOOT.replace(POWER, fail + POWER), RETURN))
 
     def test_cloud_init_failure_blocks_apply(self):
         failed = b"[    1.000000] cloud-init[45]: BOTNOTE_PREPARATION_FAILED\n" + CHECKPOINT

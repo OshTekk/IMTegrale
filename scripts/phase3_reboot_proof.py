@@ -19,6 +19,12 @@ RESUME = re.compile(
     PREFIX + rb"RESUME id=(" + BOOT_ID + rb") previous=(" + BOOT_ID + rb") transaction=(" + SHA256 + rb")"
 )
 APT_PREFIX = b"BOTNOTE_PHASE3_APT_"
+LOGIN_PROMPT = b"botnote-phase3-lab login: "
+
+
+def serial_line(raw):
+    line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
+    return line.removeprefix(LOGIN_PROMPT)
 
 
 def reboot_completed(path, transaction, *, require_apt=False):
@@ -30,7 +36,7 @@ def reboot_completed(path, transaction, *, require_apt=False):
     record_count = 8 if require_apt else 6
     with path.open("rb") as serial:
         for raw in serial:
-            line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
+            line = serial_line(raw)
             if GUEST_FAILURE.match(line) or line.startswith((
                 APT_PREFIX + b"FAILED", b"qemu-system-aarch64:",
             )):
