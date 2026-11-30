@@ -2,6 +2,7 @@
 
 import argparse
 import re
+from datetime import date
 from pathlib import Path
 
 from boot_qualification_offline import CLOCK, CLOUD_INIT, GUEST_FAILURE
@@ -17,28 +18,46 @@ BOOT = re.compile(PREFIX + rb"BOOT id=(" + BOOT_ID + rb")")
 RESUME = re.compile(
     PREFIX + rb"RESUME id=(" + BOOT_ID + rb") previous=(" + BOOT_ID + rb") transaction=(" + SHA256 + rb")"
 )
+APT_PREFIX = b"BOTNOTE_PHASE3_APT_"
 
 
-def reboot_completed(path, transaction):
+def reboot_completed(path, transaction, *, require_apt=False):
     """Require a single transaction-bound reboot before cleanup and final poweroff."""
     if not re.fullmatch(SHA256, transaction):
         return False
 
     records = []
+    record_count = 8 if require_apt else 6
     with path.open("rb") as serial:
         for raw in serial:
             line = CLOUD_INIT.sub(b"", raw.rstrip(b"\r\n"), count=1)
-            if GUEST_FAILURE.match(line) or (
-                line.startswith(b"qemu-system-aarch64:") and b"No space left on device" in line
-            ):
+            if GUEST_FAILURE.match(line) or line.startswith((
+                APT_PREFIX + b"FAILED", b"qemu-system-aarch64:",
+            )):
                 return False
-            if line.startswith(PREFIX) or KERNEL_REBOOT.match(line):
-                if not raw.endswith(b"\n") or len(records) == 6:
+            if line.startswith(PREFIX) or KERNEL_REBOOT.match(line) or (
+                require_apt and line.startswith(APT_PREFIX)
+            ):
+                if not raw.endswith(b"\n") or len(records) == record_count:
                     return False
                 records.append(line)
 
-    if len(records) != 6:
+    if len(records) != record_count:
         return False
+    if require_apt:
+        applied, slot = records[1:3]
+        if applied != APT_PREFIX + b"APPLIED transaction=" + transaction:
+            return False
+        match = re.fullmatch(
+            APT_PREFIX + b"SLOT transaction=" + transaction + rb" local=(\d{4}-\d{2}-\d{2})T04:00 Europe/Paris", slot,
+        )
+        if match is None:
+            return False
+        try:
+            date.fromisoformat(match[1].decode("ascii"))
+        except ValueError:
+            return False
+        del records[1:3]
     boot, request, restart, resume, cleanup, poweroff = records
     first = BOOT.fullmatch(boot)
     resumed = RESUME.fullmatch(resume)

@@ -48,6 +48,11 @@ def boot(base, seed, bios, memory_mib="4096", disk_write_error="enospc"):
         ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, overlay], check=True
     )
     subprocess.run(["qemu-img", "resize", "-q", overlay, "14G"], check=True)
+    command = boot_command(overlay, seed, bios, memory_mib, disk_write_error)
+    os.execvp(command[0], command)
+
+
+def boot_command(overlay, seed, bios, memory_mib="4096", disk_write_error="enospc", *, allow_reboot=False):
     command = [
         "qemu-system-aarch64",
         "-machine",
@@ -76,9 +81,10 @@ def boot(base, seed, bios, memory_mib="4096", disk_write_error="enospc"):
         "stdio",
         "-monitor",
         "none",
-        "-no-reboot",
     ]
-    os.execvp(command[0], command)
+    if not allow_reboot:
+        command.append("-no-reboot")
+    return command
 
 
 def main():
