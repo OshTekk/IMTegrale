@@ -40,5 +40,5 @@
 ## Prochain jalon
 - Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
-- Prochain jalon Phase 3. Préparer un plan APT exact avec paquets signés, point de retour et reprise sous quiescence. Tout nouveau cycle VM exige un budget explicite. Mise en service **NO-GO**.
+- Phase 3 depuis `46e3cf3`. [Plan hors ligne](docs/phase3-maintenance.md#plan-hors-ligne-apt-et-redémarrage-à-0400) documenté pour la transaction signée, le point de retour, la quiescence et 04:00. Aucun budget consommé. Index Debian signés valides et état APT de référence requis pour sceller la transaction exacte. Qualifier localement la supervision des deux boots avant tout nouveau cycle, qui exige un budget explicite. Mise en service **NO-GO**.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.
