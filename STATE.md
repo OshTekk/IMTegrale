@@ -21,6 +21,7 @@
 - Historique des essais, limites et budgets dans `e5c6347:STATE.md`. Dernier état de production documenté `39b9e2e`, PostgreSQL 0029 et résultats à 63 ECTS. Le reçu `d4c6ac0` reste sur sa lignée 0029.
 - Phase 3, supervision locale du lanceur. Treize tests sur processus jetables vérifient les issues, la preuve terminale et le nettoyage, sur trois versions de Python. Aucune VM démarrée. Phase 1.3 **NO-GO**, budgets VM consommés **3/3** et **1/1**. [Recette](docs/phase3-supervision.md).
 - Phase 3 maintenance. Budget initial **3/3** documenté. Rejeu Linux `--phase3` sur `38015d3`, budget distinct **1/1** consommé. Timer, lancement manuel, bascule 0033 à lien unique, rejet du dump altéré sous quiescence et restauration du témoin 0029 vérifiés. L’inspection systemd rejette le drop-in Phase 3 avant les cinq retours. VM éteinte et overlay retiré. Marqueur de nettoyage invité absent. **NO-GO**. [Preuves](docs/phase3-maintenance.md#rejeu-linux-du-média-corrigé).
+- Phase 3 maintenance sur `8cd31aa`, nouveau budget **1/1** consommé. Les 36 tests locaux, les listes de drop-ins, les cinq retours et le nettoyage invité passent en VM sans NIC. Extinction et retrait de l’overlay vérifiés, preuves scellées. [Résultat](docs/phase3-maintenance.md#qualification-des-cinq-retours-et-du-nettoyage-invité).
 - Correctif local COMPÉTENCES. Ignorer les UE en attente sans grade ni crédits prévus ou acquis. Préserver les rejets de crédits réellement invalides et la fraîcheur publiée. 1 317 tests backend, 2 scénarios PostgreSQL et 80 tests ciblés après application du parseur sur une copie jetable de `39b9e2e`. Preuves sous `tmp/competences-pending-ects/`. NO-GO maintenu.
 ## Pièges et invariants
 
@@ -39,6 +40,5 @@
 ## Prochain jalon
 - Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
-- Phase 3, `DropInPaths` reproduit puis corrigé localement depuis `551f7c6`. Les 36 tests passent, dont quatre rejoués depuis les ISO. Média reconstruit et scellé, avec listes exactes pour le web, le socket et le worker. [Preuves](docs/phase3-maintenance.md#correction-locale-de-linspection-systemd).
-- Prochain jalon Phase 3. Rejouer les cinq retours et le nettoyage avec un nouveau budget VM explicite. Qualifier ensuite un plan APT exact et sa reprise sous quiescence. Mise en service **NO-GO**.
+- Prochain jalon Phase 3. Préparer un plan APT exact avec paquets signés, point de retour et reprise sous quiescence. Tout nouveau cycle VM exige un budget explicite. Mise en service **NO-GO**.
 - Exécuter `$security-audit` avant publication finale, conformément à l’ADR.
