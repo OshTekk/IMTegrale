@@ -1,0 +1,17 @@
+[Unit]
+Description=Phase 3 synthetic 0029 web
+BindsTo=botnote-phase3-postgres.service
+After=botnote-phase3-postgres.service
+ConditionPathExists=/run/botnote-phase3-probe
+
+[Service]
+Type=simple
+User=botnote-phase3
+Group=botnote-phase3
+EnvironmentFile=/etc/botnote-phase3/runtime.env
+WorkingDirectory=/opt/botnote/current/source
+ExecStart=/opt/botnote/runtime/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8080
+TimeoutStopSec=20
+NoNewPrivileges=yes
+IPAddressDeny=any
+IPAddressAllow=localhost

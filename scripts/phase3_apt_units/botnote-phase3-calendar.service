@@ -1,0 +1,17 @@
+[Unit]
+Description=Phase 3 synthetic 0029 calendar worker
+BindsTo=botnote-phase3-postgres.service
+After=botnote-phase3-postgres.service
+ConditionPathExists=/run/botnote-phase3-probe
+
+[Service]
+Type=simple
+User=botnote-phase3
+Group=botnote-phase3
+EnvironmentFile=/etc/botnote-phase3/runtime.env
+WorkingDirectory=/opt/botnote/current/source
+ExecStart=/opt/botnote/runtime/bin/botnote worker calendar
+TimeoutStopSec=20
+NoNewPrivileges=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
