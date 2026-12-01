@@ -14,15 +14,23 @@ TX = b"a" * 64
 DUMP = b"b" * 64
 FIRST = b"a1b00000-0000-0000-0000-000000000001"
 SECOND = b"a1b00000-0000-0000-0000-000000000002"
-POWER = b"[    1.000000] reboot: Power down\n"
+POWER = b"[  185.000000] reboot: Power down\n"
 CHECKPOINT = b"BOTNOTE_PHASE3_APT_CHECKPOINT transaction=" + TX + b" dump=" + DUMP + b"\n" + POWER
 APPLIED = b"BOTNOTE_PHASE3_APT_APPLIED transaction=" + TX + b"\n"
 SLOT = b"BOTNOTE_PHASE3_APT_SLOT transaction=" + TX + b" local=2026-12-01T04:00 Europe/Paris\n"
+RESTART = b"[  300.000000] reboot: Restarting system\n"
+KERNEL = b"[    0.000000] Linux version 6.1.0-57-arm64 (builder) #1 synthetic\n"
+OLD_KERNEL = KERNEL.replace(b"-57-", b"-56-")
+READY = (
+    b"BOTNOTE_PHASE3_REBOOT_READY id=" + SECOND + b" transaction=" + TX
+    + b" kernel=6.1.0-57-arm64 uptime_cs=11999\n"
+)
+STABLE = b"BOTNOTE_PHASE3_REBOOT_STABLE id=" + SECOND + b" transaction=" + TX + b" uptime_cs=17999\n"
 BOOT = (
-    b"BOTNOTE_PHASE3_REBOOT_BOOT id=" + FIRST + b"\n" + APPLIED + SLOT
+    OLD_KERNEL + b"BOTNOTE_PHASE3_REBOOT_BOOT id=" + FIRST + b"\n" + APPLIED + SLOT
     + b"BOTNOTE_PHASE3_REBOOT_REQUEST id=" + FIRST + b" transaction=" + TX + b"\n"
-    b"[    1.000000] reboot: Restarting system\n"
-    b"BOTNOTE_PHASE3_REBOOT_RESUME id=" + SECOND + b" previous=" + FIRST + b" transaction=" + TX + b"\n"
+    + RESTART + KERNEL + READY + STABLE
+    + b"BOTNOTE_PHASE3_REBOOT_RESUME id=" + SECOND + b" previous=" + FIRST + b" transaction=" + TX + b"\n"
     b"BOTNOTE_PHASE3_REBOOT_CLEANUP id=" + SECOND + b"\n" + POWER
 )
 RETURN = b"BOTNOTE_PHASE3_APT_RETURN transaction=" + TX + b" dump=" + DUMP + b"\n" + POWER
@@ -115,6 +123,32 @@ class AptCycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.replay((CHECKPOINT, POWER, RETURN))
         self.assertEqual(len(self.drives), 3)
+
+    def test_rejects_missing_late_or_unbound_recovery_evidence_but_returns(self):
+        cases = {
+            "missing kernel": BOOT.replace(KERNEL, b""),
+            "wrong kernel": BOOT.replace(KERNEL, OLD_KERNEL),
+            "unchanged kernel": BOOT.replace(OLD_KERNEL, KERNEL),
+            "missing readiness": BOOT.replace(READY, b""),
+            "missing stability": BOOT.replace(STABLE, b""),
+            "duplicate readiness": BOOT.replace(READY, READY + READY),
+            "reordered timing": BOOT.replace(READY + STABLE, STABLE + READY),
+            "readiness at deadline": BOOT.replace(b"11999", b"12000"),
+            "short stability": BOOT.replace(b"17999", b"17998"),
+            "clock went backwards": BOOT.replace(b"17999", b"11998"),
+            "malformed clock": BOOT.replace(b"11999", b"11.999"),
+            "old boot": BOOT.replace(READY, READY.replace(SECOND, FIRST)),
+            "wrong transaction": BOOT.replace(STABLE, STABLE.replace(TX, DUMP)),
+            "wrong kernel order": BOOT.replace(RESTART + KERNEL, KERNEL + RESTART),
+        }
+        for scenario, serial in cases.items():
+            with self.subTest(scenario=scenario):
+                self.drives.clear()
+                for path in (*self.work.iterdir(), *self.evidence.iterdir()):
+                    path.unlink()
+                with self.assertRaisesRegex(ValueError, "two-boot proof invalid"):
+                    self.replay((CHECKPOINT, serial, RETURN))
+                self.assertEqual(len(self.drives), 3)
 
     def test_unbound_return_fails_cycle(self):
         with self.assertRaises(ValueError):

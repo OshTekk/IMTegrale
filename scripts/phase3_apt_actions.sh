@@ -80,7 +80,12 @@ start_database() {
     wait_db "$socket"
 }
 
+network_wait_masked() {
+    test "$(readlink "$units/systemd-networkd-wait-online.service")" = /dev/null
+}
+
 baseline() {
+    network_wait_masked
     cmp "$proof/state/status" /var/lib/dpkg/status
     cmp "$proof/state/extended_states" /var/lib/apt/extended_states
     test "$(dpkg-query -W -f='${db:Status-Status}\n' | grep -cx installed)" -eq 323
@@ -92,6 +97,9 @@ checkpoint() {
     install -d -m 0711 "$state"
     install -m 0600 /dev/null "$state/admission-closed"
     isolated
+    # cloud-init orders sysinit after this waiter. This clone only has loopback.
+    systemctl mask systemd-networkd-wait-online.service
+    network_wait_masked
     systemctl mask --now apt-daily.service apt-daily-upgrade.service apt-daily.timer \
         apt-daily-upgrade.timer unattended-upgrades.service packagekit.service
     test ! -e /usr/sbin/policy-rc.d
@@ -203,6 +211,7 @@ return_to_checkpoint() {
 
 quiescent_for_apt() {
     isolated
+    network_wait_masked
     test ! -e "$probe"
     test ! -e "$data/postmaster.pid"
     for service in "$postgres" "$web" "$calendar"; do
@@ -270,8 +279,15 @@ fresh_calendar_heartbeat() {
     test "$(sql "$socket" "SELECT count(*) FROM runtime_heartbeats WHERE component='calendar' AND state='ok' AND started_at >= pg_postmaster_start_time() AND seen_at >= clock_timestamp() - interval '45 seconds'")" = 1
 }
 
+boot_uptime_cs() {
+    awk '$1 ~ /^[0-9]+[.][0-9][0-9]$/ {
+        split($1, parts, "."); printf "%d\n", parts[1] * 100 + parts[2]; exit
+    }
+    { exit 1 }' /proc/uptime
+}
+
 resume() {
-    local prior recorded_transaction slot deadline stable_until
+    local prior recorded_transaction slot kernel now ready
     { read -r prior; read -r recorded_transaction; read -r slot; } < "$state/reboot-request"
     test "$prior" = "$(cat "$state/applied-boot")"
     test "$prior" != "$boot"
@@ -280,7 +296,8 @@ resume() {
     serial "BOTNOTE_PHASE3_CONTROL SECOND_BOOT id=$boot previous=$prior transaction=$transaction"
     quiescent_for_apt
     test ! -e /run/reboot-required
-    test "$(uname -r)" = "$(expected_kernel)"
+    kernel=$(uname -r)
+    test "$kernel" = "$(expected_kernel)"
     test "$(unit_state botnote-phase3-reboot.timer)" = inactive
     export APT_CONFIG=/proof/state/apt.conf
     dpkg --audit > "$state/apt/dpkg-audit-resume"
@@ -295,27 +312,36 @@ resume() {
     cmp "$state/witness" "$state/resumed"
     test "$(sql "$socket" 'SELECT system_identifier FROM pg_control_system()')" = "$(cat "$state/cluster-id")"
     start_fixture
-    deadline=$((SECONDS + 120))
+    now=$(boot_uptime_cs)
+    test "$now" -lt 12000
     systemctl start "$web" "$calendar"
-    while (( SECONDS < deadline )); do
+    now=$(boot_uptime_cs)
+    while (( now < 12000 )); do
         if verify_health &&
             test "$(sql "$socket" "SELECT status FROM durable_jobs WHERE id='phase3-synthetic-calendar'")" = succeeded &&
             fresh_calendar_heartbeat; then
             break
         fi
         sleep 1
+        now=$(boot_uptime_cs)
     done
-    test "$SECONDS" -lt "$deadline"
     test "$(sql "$socket" "SELECT status || ':' || attempts FROM durable_jobs WHERE id='phase3-synthetic-calendar'")" = succeeded:1
     test "$(sql "$socket" "SELECT last_status FROM calendar_subscriptions WHERE account_id='phase3-synthetic-account'")" = success
     test "$(sql "$socket" 'SELECT count(*) FROM calendar_events')" = 1
-    stable_until=$((SECONDS + 60))
-    while (( SECONDS < stable_until )); do
+    isolated
+    verify_health
+    fresh_calendar_heartbeat
+    ready=$(boot_uptime_cs)
+    test "$ready" -lt 12000
+    serial "BOTNOTE_PHASE3_REBOOT_READY id=$boot transaction=$transaction kernel=$kernel uptime_cs=$ready"
+    while true; do
         isolated
         verify_health
         test "$(unit_state "$web")" = active
         test "$(unit_state "$calendar")" = active
         fresh_calendar_heartbeat
+        now=$(boot_uptime_cs)
+        if (( now - ready >= 6000 )); then break; fi
         sleep 2
     done
     test "$(grep -Fxc 'calendar fetched' /run/botnote-phase3-fixture.log)" = 1
@@ -323,6 +349,7 @@ resume() {
     test -s "$state/prior-boot-journal"
     grep -Fq 'Finished' "$state/prior-boot-journal"
     serial "BOTNOTE_PHASE3_CONTROL kernel=$(uname -r) inventory=exact revision=0029 queue=succeeded:1 calendar=success stable_seconds=60"
+    serial "BOTNOTE_PHASE3_REBOOT_STABLE id=$boot transaction=$transaction uptime_cs=$now"
     serial "BOTNOTE_PHASE3_REBOOT_RESUME id=$boot previous=$prior transaction=$transaction"
     systemctl stop "$calendar" "$web"
     assert_quiet
