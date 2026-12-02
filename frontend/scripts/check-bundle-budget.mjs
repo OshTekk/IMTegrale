@@ -14,7 +14,8 @@ const budgets = {
   // The ordered TAF wishes release adds a measured 3,486 gzip bytes over the
   // previous 531,372-byte application aggregate. Reserve 2 KiB beyond that
   // release's ceiling for the owner rank and grade projection.
-  nonPdfApplication: { gzip: 526 * 1024, brotli: 455 * 1024 },
+  // React Router 7.18.5 adds 150 bytes above the previous aggregate ceiling.
+  nonPdfApplication: { gzip: 526 * 1024 + 256, brotli: 455 * 1024 },
   pdfRuntimeGzip: 135 * 1024,
   pdfWorker: { raw: 1_300 * 1024, gzip: 390 * 1024 },
 };

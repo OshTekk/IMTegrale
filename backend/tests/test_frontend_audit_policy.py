@@ -119,13 +119,15 @@ def test_frontend_dependency_and_router_architecture_are_exact() -> None:
     )
 
     assert dependencies["pdfjs-dist"] == "^6.2.108"
-    assert dependencies["react-router-dom"] == "^7.18.2"
+    assert dependencies["react-router-dom"] == "7.18.5"
     assert "react-router" not in dependencies
     assert "pdfjs-dist@6.1.200" not in lock
     assert "react-router-dom@7.18.1" not in lock
     assert "react-router@7.18.1" not in lock
-    assert lock.count("react-router-dom@7.18.2") == 2
-    assert lock.count("react-router@7.18.2") == 2
+    assert "react-router-dom@7.18.2" not in lock
+    assert "react-router@7.18.2" not in lock
+    assert lock.count("react-router-dom@7.18.5") == 2
+    assert lock.count("react-router@7.18.5") == 2
     assert 'import { BrowserRouter } from "react-router-dom"' in main
     assert "<BrowserRouter>" in main
     assert "lazy(() =>" in app
@@ -146,3 +148,13 @@ def test_pdf_viewer_keeps_scripting_explicitly_disabled() -> None:
     assert source.count("enableScripting: false") == 1
     assert "enableScripting: true" not in source
     assert "pdfjs.getDocument(documentOptions)" in source
+
+def test_promotion_locks_use_patched_build_and_migration_dependencies() -> None:
+    lock = (ROOT / "frontend/pnpm-lock.yaml").read_text(encoding="utf-8")
+    requirements = (ROOT / "deploy/requirements.lock").read_text(encoding="utf-8").splitlines()
+
+    assert "cross-spawn@7.0.6" not in lock
+    assert "cross-spawn@7.1.0" in lock
+    assert "js-yaml@4.3.0" not in lock
+    assert "js-yaml@4.3.2" in lock
+    assert "Mako==1.4.2" in requirements
