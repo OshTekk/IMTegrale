@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 PYTHON_REQUIREMENT = re.compile(r"^([A-Za-z0-9_.-]+)==([^\s;]+)$")
-PNPM_PACKAGE = re.compile(r"^  ['\"]?(.+?@[^:'\"]+)['\"]?:$")
+PNPM_PACKAGE = re.compile(r"^ {2}(?!\s)['\"]?(.+?@[^:'\"]+)['\"]?:$")
 
 
 def _component(ecosystem: str, name: str, version: str) -> dict[str, object]:

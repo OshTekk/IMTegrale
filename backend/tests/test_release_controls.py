@@ -152,6 +152,24 @@ def test_sbom_is_deterministic_and_derived_from_both_locks() -> None:
     assert f"pkg:npm/{package_manager}" in references
 
 
+def test_sbom_ignores_nested_empty_pnpm_metadata(tmp_path: Path) -> None:
+    generator = _load_script("generate_sbom")
+    lock = tmp_path / "pnpm-lock.yaml"
+    lock.write_text(
+        "packages:\n"
+        "  '@scope/parent@1.2.3':\n"
+        "    peerDependenciesMeta:\n"
+        "      '@scope/optional':\n"
+        "        optional: true\n"
+        "snapshots:\n",
+        encoding="utf-8",
+    )
+
+    assert [entry["purl"] for entry in generator.node_components(lock)] == [
+        "pkg:npm/@scope/parent@1.2.3",
+    ]
+
+
 def test_release_audit_rejects_secrets_inside_wheel(tmp_path) -> None:
     _load_script("check_secrets")
     auditor = _load_script("audit_release")

@@ -62,7 +62,7 @@ Ce passage relit les migrations, les rôles PostgreSQL, les unités fournies et 
 
 ## Fiche CT105 pour la décision de GO
 
-**Statut de tous les contrôles cible — NON EXÉCUTÉ.** La préparation ne donne aucune autorité sur CT105. Le candidat source est `4c0590606931c65771394a93b63acb5cd474be23`. Le tuple exact du rejeu Linux est identifié et scellé. Le reçu de promotion reste ouvert. [Audit et provenance](security/audit-release-0033.md)
+**Statut de tous les contrôles cible — NON EXÉCUTÉ.** La préparation ne donne aucune autorité sur CT105. Le candidat source est `4c0590606931c65771394a93b63acb5cd474be23`. Le tuple exact du rejeu Linux est identifié et scellé. Le paquet local dispose d’un reçu et d’un scan lié à ses octets. Les avis de dépendances, la provenance du job de promotion et la résolution du profil CT105 restent à valider. [Paquet local](ct105-paquet-promotion-0033.md) · [Audit et provenance](security/audit-release-0033.md)
 
 | ID | Où établir la preuve après autorisation appropriée | Condition de passage et preuve à joindre |
 | --- | --- | --- |
