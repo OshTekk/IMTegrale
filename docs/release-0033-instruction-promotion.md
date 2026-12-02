@@ -98,3 +98,11 @@ Restent à fournir l’autorisation du producteur, le run et sa tentative, son p
 | Qualification du candidat `705e3f6` | Preuve liée à son SHA-256 et au média utilisé. Préserver le tuple 0029, vérifier Mako 1.4.2 et Soup Sieve 4.0 avant migration et conserver les résultats de restauration et de nettoyage. Toute variation des octets exige un nouveau digest, un nouveau reçu et une qualification liée. |
 
 La provenance de promotion des deux tarballs reste **non établie**. Le reçu local et le cycle 02 établissent l’intégrité et la qualification isolée de `6d77a27`. Le reçu du candidat établit l’intégrité et le lien d’assemblage local à `705e3f6`. Le **NO-GO** reste applicable.
+
+### Reprise depuis `c44ad4e`
+
+Le 2 décembre 2026 à 13:16:17 UTC, les 14 requêtes authentifiées en lecture seule ont retrouvé les mêmes statuts HTTP et les mêmes résultats filtrés qu’à 13:03:31 UTC. Actions reste désactivé. Zéro run est visible pour le SHA et la branche, les quatre artefacts recensés concernent d’autres exécutions et la recherche d’attestation par digest répond HTTP 404. Aucun nouveau dossier de producteur ni de qualification du candidat n’a été identifié dans les preuves locales examinées. La capture expurgée et ses identifiants de requête sont sous `tmp/phase3-maintenance-0033/0033-promotion-followup.5ang981k/` dans le dépôt principal. SHA-256 de `github-readonly.json` `0f21222359ca718b4b9f37ed91a6e346c4aca0ae9380e6191477230955ff0987`.
+
+Les deux tarballs correspondent à leurs SHA-256 consignés. Huit manifestes historiques passent en lecture seule, avec 97 entrées de contrôle au total. Ils couvrent notamment le reçu local du candidat, l’archive `6d77a27`, le sceau runtime 0029 et les empreintes des deux ISO historiques. Le cycle 02 reste lié à `6d77a27`.
+
+Pour le tarball `705e3f6`, SHA-256 `deac80b7102624be345883c2a03146c99401a1bdbc4d071309d52352b8d85708`, il manque toujours l’autorisation du producteur, le run et sa tentative, le profil et les gates effectifs, ainsi qu’un reçu vérifiable ou une attestation portant sur ce digest. Les preuves relatives aux 35 correspondances de build et la qualification VM des mêmes octets restent ouvertes. Livraison et CT01 à CT12 **NO-GO**. CT105 et les portails réels sont restés hors intervention.
