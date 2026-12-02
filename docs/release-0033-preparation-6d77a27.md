@@ -1,6 +1,6 @@
 # Préparation de la recette VM 0033 sur `6d77a27`
 
-Le paquet local `imtegrale-0033-6d77a27-ct105.tar.gz` a été vérifié avec son reçu et le manifeste de qualification. Son SHA-256 est `5048c647fa197045533b9f5406fd0f3f54d53239a7e77acaa173e2d49584e7e3`. La recette est préparée, le démarrage reste à exécuter. La livraison reste **NO-GO**. CT105 et les portails réels sont hors intervention.
+Le paquet local `imtegrale-0033-6d77a27-ct105.tar.gz` a été vérifié avec son reçu et le manifeste de qualification. Son SHA-256 est `5048c647fa197045533b9f5406fd0f3f54d53239a7e77acaa173e2d49584e7e3`. La livraison reste **NO-GO**. CT105 et les portails réels sont hors intervention.
 
 ## Média et réception de la preuve
 
@@ -8,12 +8,14 @@ Les éléments locaux sont sous `tmp/phase3-maintenance-0033/0033-vm-6d77a27/` �
 
 La relecture intégrale du nouvel ISO confirme les octets du wheel, du frontend, des sources et du verrou 0033 du paquet. L’archive source décompressée correspond à `git archive 6d77a27`. Le tuple 0029 est conservé. Le wheel Mako 1.4.2 est ajouté au stock hors ligne. Le test de dépendance Phase 3 garde Soup Sieve 4.1.3 dans un environnement de test séparé. Le runtime qui participe à la migration et aux retours conserve Mako 1.4.2 et Soup Sieve 4.0. Les différences de contenu avec le média historique portent sur 42 chemins. [Cycle historique](phase3-maintenance.md#qualification-des-cinq-retours-et-du-nettoyage-invité)
 
-Depuis le worktree `codex/full-release-0033`, préparer le prochain cycle avec ces entrées scellées.
+Depuis le worktree `codex/full-release-0033`, vérifier les entrées scellées et utiliser un dossier de cycle inédit.
 
 ```bash
 evidence="$(cd ../phase3-maintenance-0033/0033-vm-6d77a27 && pwd)"
 base="$evidence/../apt-reference-recovered.LbVsHCCJ/debian-12-generic-arm64.qcow2"
 bios=/opt/homebrew/share/qemu/edk2-aarch64-code.fd
+package="$evidence/../0033-dependencies.iaTPFN94/imtegrale-0033-6d77a27-ct105.tar.gz"
+cycle="$evidence/cycle-NN"
 (
   cd "$evidence" &&
   printf '%s  %s\n' \
@@ -23,13 +25,34 @@ bios=/opt/homebrew/share/qemu/edk2-aarch64-code.fd
 ) &&
 printf '%s  %s\n' \
   97a181ea6e74f7621cea6fa8db4fc5062e21ae4ea163e3ca978f3ea378a3cc0d "$base" \
-  47765fe344818cbc464b1c14ae658fb4b854f5c2ceffa982411731eb4865594d "$bios" |
+  47765fe344818cbc464b1c14ae658fb4b854f5c2ceffa982411731eb4865594d "$bios" \
+  5048c647fa197045533b9f5406fd0f3f54d53239a7e77acaa173e2d49584e7e3 "$package" |
   shasum -a 256 --status -c - &&
-python3 scripts/boot_release_0033.py "$evidence/cycle-01" \
-  --base "$base" --seed "$evidence/qualification.iso" --bios "$bios" --phase3 --timeout 1100
+python3 scripts/boot_release_0033.py "$cycle" \
+  --base "$base" --seed "$evidence/qualification.iso" --bios "$bios" --phase3 --exact-runtime --timeout 1100
 ```
 
-Le lanceur prépare un overlay et impose `-nic none`. Pour conclure le cycle, exiger sa sortie 0 et le marqueur `BOTNOTE_0033_EXACT_RUNTIME mako=1.4.2 soupsieve=4.0` dans la console scellée. Examiner la migration 0029 → 0033, les contrôles métier, les pertes worker et PostgreSQL, les cinq retours, la restauration et l’extinction. Contrôler l’absence du QEMU et de son overlay, puis revérifier disque, firmware et ISO. Aucun budget VM n’a été consommé pour cette préparation.
+Le lanceur prépare un overlay et impose `-nic none`. Pour conclure le cycle, exiger sa sortie 0 et le marqueur `BOTNOTE_0033_EXACT_RUNTIME mako=1.4.2 soupsieve=4.0` dans la console scellée. Examiner la migration 0029 → 0033, les contrôles métier, les pertes worker et PostgreSQL, les cinq retours, la restauration et l’extinction. Contrôler l’absence du processus QEMU et de son overlay, puis revérifier disque, firmware, paquet et ISO.
+
+## Recette VM du 2 décembre 2026
+
+Le cycle 01 a démarré depuis `fa077f4`. La console atteste le runtime exact, les deux pertes, les cinq retours, le nettoyage et l’extinction. QEMU est sorti avec le code 0 et l’overlay a été retiré. Le lanceur a renvoyé 1 avec `terminal_proof=false`. Sa séquence historique rejette le marqueur préfixé `BOTNOTE_0033_` entre `RUNTIMES` et `WITNESS`. Ce cycle reste **FAIL**. Le sceau `cycle-01/preuves-cycle.sha256` a pour SHA-256 `64df3b94d5eda0fba588235a919944ea006bfc7923c11424d368fe2da3af5520`.
+
+Le mode `--phase3 --exact-runtime` exige le marqueur à cet emplacement avec les deux versions exactes. Les seize preuves Phase 3 et les critères de la recette 0033 restent exigés. Le mode historique conserve sa séquence d’origine. Vingt tests locaux passent, ainsi que la relecture du cycle 01 en mode exact et du cycle historique `8cd31aa` en mode historique. Le paquet et l’ISO contiennent les mêmes 120 fichiers sous `0033/`, vérifiés par SHA-256.
+
+Le cycle 02 a passé la recette avec le même paquet et le même ISO, sur QEMU sans carte réseau. Le runtime exact a été confirmé avant les cinq migrations `0029,0030,0031,0032,0033`. Les contrôles métier passent, dont PASS à 11,68 et les classements GPA et moyenne. Le scénario nominal est resté stable 60 s. Le dump altéré a été rejeté sous quiescence. Le dump valide a restauré la révision 0029 avec les données du témoin.
+
+| Retour en 0029 | Restauration (s) | Reprise des files (s) |
+| --- | ---: | ---: |
+| Nominal | 10 | 7 |
+| Après migration | 10 | 7 |
+| Après bascule | 11 | 7 |
+| Perte du worker | 48,14 | 8,25 |
+| Perte de PostgreSQL | 10,47 | 7,12 |
+
+Le worker a gardé un heartbeat inchangé durant 35,04 s après confirmation de l’état arrêté, puis a été tué. L’arrêt du cluster PostgreSQL 0033 a laissé le témoin 0029 joignable et le même processus web a répondu HTTP 503. Le timer de test a été désactivé et contrôlé inactif. La console atteste le nettoyage invité puis l’extinction. Le lanceur a renvoyé 0 avec preuve terminale validée en 523,223 s. Le processus QEMU et l’overlay sont absents. Les scellés du paquet, de l’ISO, du disque et du firmware ont été revérifiés après chaque cycle.
+
+Les preuves locales sont dans `cycle-01/` et `cycle-02/` sous le dossier indiqué plus haut. Le sceau à 14 entrées `cycle-02/preuves-cycle.sha256` a pour SHA-256 `4d1349f485a556c0df050d7aba28203581636924ac6393861f51d4fb1c62d303`. Budget consommé **2/3**. **PASS pour le cycle 02 isolé. Livraison NO-GO.** CT105 et les portails réels sont restés hors intervention.
 
 ## Provenance du job de promotion
 

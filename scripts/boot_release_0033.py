@@ -5,6 +5,7 @@ import hashlib
 import re
 import shutil
 import sys
+from functools import partial
 from pathlib import Path
 
 from boot_qualification_offline import CLOCK, CLOUD_INIT, boot
@@ -53,9 +54,11 @@ def rollback_step(scenario):
     )
 
 
-def proof_steps():
+def proof_steps(*, exact_runtime=False):
     yield rb"ISOLATED"
     yield rb"RUNTIMES 0029 0033"
+    if exact_runtime:
+        yield rb"EXACT_RUNTIME mako=1\.4\.2 soupsieve=4\.0"
     yield rb"WITNESS 0029"
     for scenario in (b"nominal", b"after-migration", b"after-switch", b"worker-loss", b"postgres-loss"):
         yield rb"MIGRATED " + scenario + rb" 0029,0030,0031,0032,0033"
@@ -81,6 +84,7 @@ def proof_steps():
 
 PREFIX = b"BOTNOTE_0033_"
 SEQUENCE = tuple(re.compile(PREFIX + step) for step in proof_steps())
+EXACT_SEQUENCE = tuple(re.compile(PREFIX + step) for step in proof_steps(exact_runtime=True))
 LOSS_RECORDS = tuple(
     re.compile(PREFIX + step)
     for scenario in LOSS_SCENARIOS
@@ -144,8 +148,8 @@ def phase3_records_complete(path):
     return tuple(observed) == PHASE3_RECORDS
 
 
-def phase3_guest_completed(path):
-    return guest_completed(path) and phase3_records_complete(path)
+def phase3_guest_completed(path, *, exact_runtime=False):
+    return guest_completed(path, exact_runtime=exact_runtime) and phase3_records_complete(path)
 
 
 def loss_evidence_valid(fields):
@@ -178,7 +182,8 @@ def loss_evidence_valid(fields):
     return fields["cluster_id"] != fields["witness_id"] and fields["web_pid"] == fields["surviving_pid"]
 
 
-def guest_completed(path):
+def guest_completed(path, *, exact_runtime=False):
+    sequence = EXACT_SEQUENCE if exact_runtime else SEQUENCE
     completed = 0
     powered_off = False
     previous = None
@@ -198,9 +203,9 @@ def guest_completed(path):
                 if line == previous and origin not in sources:
                     sources.add(origin)
                     continue
-                if completed == len(SEQUENCE):
+                if completed == len(sequence):
                     return False
-                match = SEQUENCE[completed].fullmatch(line)
+                match = sequence[completed].fullmatch(line)
                 if match is None:
                     return False
                 fields.update((key, int(value)) for key, value in match.groupdict().items())
@@ -212,7 +217,7 @@ def guest_completed(path):
                 previous = line
                 sources = {origin}
             elif POWEROFF.fullmatch(line):
-                if not raw.endswith(b"\n") or completed != len(SEQUENCE) or powered_off:
+                if not raw.endswith(b"\n") or completed != len(sequence) or powered_off:
                     return False
                 powered_off = True
     return powered_off
@@ -246,7 +251,10 @@ def main():
         parser.add_argument(f"--{option}", required=True, type=Path)
     parser.add_argument("--timeout", required=True, type=positive_timeout)
     parser.add_argument("--phase3", action="store_true", help="require the additional Phase 3 guest proof")
+    parser.add_argument("--exact-runtime", action="store_true", help="require the sealed 6d77a27 runtime marker")
     options = parser.parse_args()
+    if options.exact_runtime and not options.phase3:
+        parser.error("--exact-runtime requires --phase3")
     base, seed, bios = (path.resolve(strict=True) for path in (options.base, options.seed, options.bios))
     inputs = [str(path) for path in (base, seed, bios)]
     if any("," in path for path in (*inputs, str(options.evidence.resolve()))):
@@ -265,6 +273,8 @@ def main():
         )
     command = [sys.executable, "-B", str(Path(__file__).resolve()), "--boot", *inputs]
     verifier = phase3_guest_completed if options.phase3 else guest_completed
+    if options.exact_runtime:
+        verifier = partial(verifier, exact_runtime=True)
     status = supervise(options.evidence, command, options.timeout, verifier)
     seal_evidence(options.evidence)
     return status

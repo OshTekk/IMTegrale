@@ -100,11 +100,34 @@ class ReleaseProofTest(unittest.TestCase):
             self.assertIn("insufficient host storage for QEMU overlay", stderr.getvalue())
             self.assertFalse((root / "new").exists())
 
-    def completed(self, proof):
+    def completed(self, proof, verifier=guest_completed, **options):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "serial.log"
             log.write_bytes(proof)
-            return guest_completed(log)
+            return verifier(log, **options)
+
+    def test_exact_runtime_requires_the_expected_marker_before_witness(self):
+        witness = b"BOTNOTE_0033_WITNESS 0029\n"
+        marker = b"BOTNOTE_0033_EXACT_RUNTIME mako=1.4.2 soupsieve=4.0\n"
+        phase3 = DETAILED_PROOF.replace(
+            b"[   99.000] reboot: Power down",
+            b"\n".join(release.PHASE3_RECORDS) + b"\n[   99.000] reboot: Power down",
+        )
+        exact = phase3.replace(witness, marker + witness)
+        verifier = release.phase3_guest_completed
+        self.assertTrue(self.completed(phase3, verifier))
+        self.assertFalse(self.completed(exact, verifier))
+        self.assertTrue(self.completed(exact, verifier, exact_runtime=True))
+        for invalid in (
+            phase3,
+            exact.replace(marker, marker * 2),
+            exact.replace(b"mako=1.4.2", b"mako=1.3.12"),
+            exact.replace(b"soupsieve=4.0\n", b"soupsieve=4.1.3\n"),
+            phase3.replace(witness, witness + marker),
+            exact.replace(release.PHASE3_RECORDS[0] + b"\n", b""),
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(self.completed(invalid, verifier, exact_runtime=True))
 
     def test_complete(self):
         self.assertTrue(self.completed(DETAILED_PROOF))
