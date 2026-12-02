@@ -1,4 +1,4 @@
-# STATE — 1er décembre 2026
+# STATE — 2 décembre 2026
 ## État actuel et commits certifiés
 
 - Branche `codex/full-release-0033`, depuis `4c059060`. Le propriétaire autorise les tests locaux et les recettes synthétiques isolées dans [AGENTS.md](AGENTS.md). Les seuils S01 à S09 et les fixtures historiques sont dans le [manifeste](docs/decisions/phase-1.3-fiche-approbation-recette-isolee.md).
@@ -41,4 +41,4 @@
 - Recette des pertes Linux/systemd sur `24945b5`. Budget distinct **1/3** consommé. Les deux pertes, les cinq rollbacks et le nettoyage passent en invité sans NIC. Preuves scellées sous `tmp/release-0033-linux-loss-recette/cycle-01/` dans le dépôt principal. Mise en service **NO-GO**. [Résultat](docs/release-0033-recette.md#recette-linuxsystemd-des-deux-pertes).
 - Le classement `d4c6ac0` garde son circuit 0029. Capture académique inactive. Aucun accès à CT9203, CT105 ou aux portails. Budgets préservés, dont Phase 1.3 3/3 puis 1/1 hors budget, staging 3/3 et livraisons 9/9.
 - Phase 3 APT sur `3711d4a`, essai ciblé sans NIC **1/1** consommé et PASS. Transaction 323 → 325, reboot de 04:00 Europe/Paris sur l’horloge de répétition, heartbeat frais validé à 38,02 s du nouveau noyau, 61,88 s de stabilité, retour 0029 et trois extinctions vérifiés. Aucun QEMU ni overlay résiduel. **NO-GO** de mise en service. [Preuves](docs/phase3-maintenance.md#essai-ciblé-du-1er-décembre-2026).
-- Paquet 0033 destiné à CT105 assemblé sur les octets scellés de `4c059060`. 134 fichiers, quatre migrations et deux SBOM vérifiés. Correctif du générateur SBOM, 98 tests PASS. Scan hors ligne lié au paquet, 4 avis de production et 46 autres dans le verrou. Écarts et résolution cible ouverts, CT01 à CT12 NON EXÉCUTÉS, **NO-GO**. [Paquet](docs/ct105-paquet-promotion-0033.md) · [Dossier CT105](docs/ct105-bascule-0033.md).
+- Paquet CT105 corrigé `6d77a27`, scellé et requalifié localement. Registre 50 avis, correction de 7 dont React Router, Mako et cross-spawn. Scans production à zéro, 43 avis build restent ouverts. 1 321 tests Python, 137 PostgreSQL, 206 Vitest, Chromium 126 + 1 PASS à la relance et smoke Debian ARM64. Cycle VM corrigé et CT01–CT12 ouverts, **NO-GO**. [Décisions et preuves](docs/ct105-decisions-dependances-0033.md).

@@ -2,6 +2,8 @@
 
 **NO-GO.** Le paquet est assemblé localement et ses octets sont vérifiés. CT105 et les portails réels sont restés hors intervention. Les contrôles CT01 à CT12 restent NON EXÉCUTÉS. [Critères de GO](ct105-bascule-0033.md#fiche-ct105-pour-la-décision-de-go)
 
+Le paquet décrit ci-dessous est le point de départ. Le candidat corrigé `6d77a27`, son paquet exact et les décisions sur les avis figurent dans le dossier de suivi. [Décisions et paquet corrigé](ct105-decisions-dependances-0033.md)
+
 ## Reçu et provenance
 
 Le paquet local `imtegrale-0033-4c059060-ct105.tar.gz` a pour SHA-256 `6451460c9652563461b2d128826689bd385e6e1eab4bed4b6f47e20aa018800f`. Deux assemblages sont identiques octet pour octet. Les 134 fichiers de l’archive ont été relus et leurs empreintes vérifiées. `recu-promotion.json` lie l’archive au commit, au manifeste interne et aux composants. Il atteste l’assemblage local. La provenance du job de promotion et l’autorisation d’ouvrir l’admission restent à établir.
