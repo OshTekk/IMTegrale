@@ -59,9 +59,30 @@ Quatre sceaux relus avec `shasum -a 256 --status -c`, depuis les dossiers corres
 | `0033-vm-6d77a27/preuves.sha256` | 8 | `f71e4741fc512f269a9f1e856d6eb2fb19bb6a10d9fa53a1c0c85f655b2c50cf` |
 | `0033-vm-6d77a27/cycle-02/preuves-cycle.sha256` | 14 | `4d1349f485a556c0df050d7aba28203581636924ac6393861f51d4fb1c62d303` |
 
-La capture historique scellée du 2 décembre à 06:43:49 UTC concerne les SHA `6d77a27` et `1c07f8a`. Elle relève zéro run pour ces SHA, zéro artefact au nom attendu, Actions désactivées et HTTP 404 à la recherche de l’attestation par digest. Elle précède l’assemblage de `705e3f6` et ne renseigne pas sur son état distant. Aucune interrogation distante pendant cette reprise. [Capture historique et limites](release-0033-preparation-6d77a27.md#provenance-du-job-de-promotion)
+La capture historique scellée du 2 décembre à 06:43:49 UTC concerne les SHA `6d77a27` et `1c07f8a`. Elle précède l’assemblage de `705e3f6`. [Capture historique et limites](release-0033-preparation-6d77a27.md#provenance-du-job-de-promotion)
 
 Le workflow versionné permet un push vers `main` ou une PR. Son job `release-artifact` conditionné par les gates backend, PostgreSQL et frontend construit sous Node 22 et publie le dossier `artifacts/` avec l’export explicite de la migration 0030. Le job roundtrip vérifie le transfert de cet artefact dans le même run. Les tarballs examinés contiennent chacun les exports de 0030 à 0033, et le workflow ne les assemble ni ne les atteste. L’intégrité du transfert Actions porte donc sur un autre livrable. [Workflow CI](../.github/workflows/ci.yml)
+
+### Contrôle GitHub du candidat
+
+La reprise de `codex/full-release-0033` part de `0f9219b2c7d7cbb60090cee3e9768767857f02ba`. Le 2 décembre 2026 à 12:37:20 UTC, les requêtes GitHub authentifiées en lecture seule sur `OshTekk/IMTegrale` donnent les résultats suivants.
+
+| Maillon | Résultat observé |
+| --- | --- |
+| Admission du producteur | Actions désactivées. Zéro environnement et zéro ruleset visibles, aucune règle active sur `main` et protection classique signalée absente. Aucun dossier d’admission identifiant un producteur pour ce digest dans les preuves locales examinées. |
+| Run et tentative | Recherche de `705e3f642c3c0cbdc05fa40b9ac32f65cbde4912` par l’API des commits, HTTP 422 « No commit found for SHA ». Ref `codex/full-release-0033`, HTTP 404. L’API Actions retourne HTTP 200 et zéro run pour le SHA comme pour la branche. Aucun run, numéro de tentative ou job réussi à rattacher au digest. |
+| Profil effectif | Le reçu et la provenance interne déclarent l’assemblage local avec Node 24.18.1 et pnpm 12.3.4. Le journal d’installation confirme pnpm et l’usage du verrou figé. La qualification locale rapporte Undici natif 7.29.0. Aucun journal de tentative d’un producteur autorisé ne permet d’établir le runner, le checkout, l’environnement, les outils, les gates et la politique réseau effectifs pour la promotion. |
+| Livrable et attestation | Quatre artefacts Actions visibles pour d’autres SHA. Zéro résultat aux deux noms recherchés, `imtegrale-0033-candidat-build-local.tar.gz` et `imtegrale-705e3f642c3c0cbdc05fa40b9ac32f65cbde4912`. Zéro GitHub Release. La recherche d’attestation par `sha256:deac80b7102624be345883c2a03146c99401a1bdbc4d071309d52352b8d85708` répond HTTP 404. |
+
+Cette capture décrit les résultats visibles dans ce dépôt à l’instant du contrôle. La recherche par SHA porte sur le `head_sha` des runs et les artefacts listés couvrent ceux encore visibles. Un producteur externe ou une exécution dont les preuves ont expiré nécessiterait son propre dossier. La capture expurgée et ses identifiants de requête sont conservés dans `tmp/phase3-maintenance-0033/0033-promotion-provenance.e2bCHFTY/` sous le dépôt principal. SHA-256 de `github-readonly.json` : `6c17e25cdff235cc98c9f6638ab15e2d8a226c78b577310ae00cbc7f53230691`.
+
+### Lien entre le reçu local et les octets
+
+Le reçu adjacent `imtegrale-0033-candidat-build-local.tar.gz.receipt.json` (SHA-256 `3800b0ed119131eb6eccd0f4892433d3777a2618a6c9ba9b0328d258ded2331e`) est couvert par le sceau de 24 entrées ci-dessus. Il nomme le tarball, ses 7 327 294 octets, son SHA-256 et celui de `contents.sha256`. La relecture confirme les 135 membres réguliers, la concordance du reçu avec `promotion/provenance.json` et celle de l’archive source décompressée avec `git archive 705e3f6`. Le verrou pnpm embarqué a pour SHA-256 `a1715b54cd73b48fcce5642fb620774d960e583218023573861c4c003e4514f7`. Le reçu local porte le statut **NO-GO** et ne contient ni identifiant de run ou de tentative, ni signature d’un producteur autorisé.
+
+Les quatre sceaux ci-dessus et les deux tarballs ont repassé les contrôles d’intégrité. Le sceau de 12 entrées `apt-guest.Zxnq5AA9/preuves-runtime-0029.sha256` est valide. La comparaison en lecture seule des deux ISO historiques scellés confirme l’identité des chemins, modes et SHA-256 des 119 fichiers réguliers de `0029/` (ISO source `dff7e8228705e6df0b74957b94b73c4799a48786ed7f7acb21ed3488307887aa`, ISO cycle 02 `745ac69c3697a829c744a53efd8bdcb9487911ec74f8b2c0901702ca6af787e9`). Le cycle 02 reste lié à `6d77a27`. Aucun job, démarrage VM, accès CT105 ou accès aux portails réels pendant ce contrôle.
+
+### Conditions de levée du NO-GO
 
 | Preuve de promotion manquante | Critère d’acceptation |
 | --- | --- |
