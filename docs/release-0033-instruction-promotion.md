@@ -84,6 +84,12 @@ Les quatre sceaux ci-dessus et les deux tarballs ont repassé les contrôles d�
 
 ### Conditions de levée du NO-GO
 
+Le 2 décembre 2026 à 13:03:31 UTC, un nouveau contrôle en lecture seule depuis `8b906dc615fd15208a4a0d9da649e6a71308f2bc` confirme les résultats GitHub précédents. Actions est désactivé. Les recherches renvoient zéro run par SHA et par branche, zéro artefact aux deux noms attendus et zéro release. Les quatre artefacts visibles restent liés à d’autres exécutions. L’attestation du digest exact répond HTTP 404. Aucun environnement ni ruleset visible et aucune protection de `main` ne documentent l’admission d’un producteur pour ce candidat. Ces observations bornent les preuves visibles sur GitHub. Un producteur externe doit fournir son propre dossier.
+
+Le tarball `705e3f6` correspond au SHA-256 `deac80b7102624be345883c2a03146c99401a1bdbc4d071309d52352b8d85708`. Le reçu local, le manifeste interne, les 135 membres réguliers et le SHA source déclaré dans la provenance embarquée ont été revérifiés. Les six sceaux historiques contrôlés couvrent 95 entrées, dont le sceau de la première capture GitHub. Les empreintes de l’archive `6d77a27` et des deux ISO historiques contenant le tuple 0029 concordent avec les valeurs consignées. La capture expurgée et ses identifiants de requête sont conservés dans `tmp/phase3-maintenance-0033/0033-promotion-recheck.EINGhikC/` sous le dépôt principal. SHA-256 de `github-readonly.json` `1bc03bc3314644a738aa9ab00d2dda5bcb7fc094a70a2117d1292d62cab3dc86`.
+
+Restent à fournir l’autorisation du producteur, le run et sa tentative, son profil effectif et ses gates, ainsi qu’un reçu vérifiable ou une attestation portant sur le digest ci-dessus. La qualification VM de ces mêmes octets et les preuves relatives aux 35 correspondances de build restent ouvertes. La livraison et CT01 à CT12 restent **NO-GO**. CT105 et les portails réels sont restés hors intervention.
+
 | Preuve de promotion manquante | Critère d’acceptation |
 | --- | --- |
 | Autorisation et exécution | Règles d’admission et identité du producteur autorisé à l’exécution. Dépôt, événement, ref admise, run, tentative, job réussi, SHA réellement extrait, workflow et révision exécutée. Une PR éligible au workflow ne vaut pas une promotion autorisée. |
