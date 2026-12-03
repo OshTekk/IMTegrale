@@ -159,3 +159,12 @@ Le média distinct sert le frontend exact du tarball `deac80b7…5708`, dans Deb
 Résultat scellé : **8 réussis, 0 échec, 0 instable, 0 ignoré**. Couverture : navigation Résultats et cas vide/erreur, projection de classement et isolation d’une réponse tardive lors du changement de compte, éditeurs mobiles GPA et notes, SWR lors d’une erreur de réponse puis récupération, déconnexion nominale sur deux onglets. VM terminée proprement en 217,04 s, overlay absent, disque de base inchangé ; déclaration signée et liée au nonce, aux sources et au paquet. Un lancement préparatoire a été interrompu avant exécution du navigateur après détection d’un échappement erroné dans la commande de sélection ; aucun verdict ne lui est attribué.
 
 Preuve sous `current-chromium-nominal-matrix.path` du dossier producteur privé ; empreinte du sceau `c5eb539df9a95bd6c3057821ab0c3c077fe58ee6162ac4583d5f523ea5bf4ceb`. Le lot confirme le preview synthétique Linux, pas la suite Chromium, l’installation PWA native, la provenance historique ni les 35 correspondances de build. Revue indépendante PASS limitée à cette matrice. Le profil de build déjà signé confirme Node 24.18.1 et Undici natif 7.29.0, verrou `a1715b54…4514f7` et aucun registre pendant l’exécution ; cela ne prouve pas l’absence d’usage des dépendances de développement ni une décision par avis.
+
+
+### Deux transitions hors ligne, lot séparé
+
+**2 réussies, 0 échec, 0 instable, 0 ignoré** sur les mêmes octets. La déconnexion hors ligne ne lance ni requête de déconnexion ni nouvelle lecture de session ; seul le rechargement demandé revalide l’état. Le scénario PWA recharge la coque via le service worker sans données privées, refuse la navigation admin et retrouve les résultats après reconnexion.
+
+Les deux tests conservent leurs appels Playwright `context.setOffline(true/false)` et les assertions originales. Une sonde de transport Chromium sur URL synthétique non interceptée et sans cache réussit en ligne, échoue hors ligne et réussit au retour ; le signal DOM `navigator.onLine` et les événements de la page sont explicitement simulés dans la fixture, sans masquer le transport réellement bloqué. Ces résultats ne prouvent pas le signal natif du système, une installation PWA native ni la suite complète.
+
+Revue indépendante PASS dans ce périmètre. Arrêt propre de la VM sans NIC : 183,21 s, QEMU 0, overlay retiré et base inchangée. Déclaration signée liée au tarball, aux sources et au nonce ; `current-chromium-offline-paired.path`, sceau `0880468f4d338fa084c7af2193a874da6944de4090406dfefc3f81fff40abc72`.
