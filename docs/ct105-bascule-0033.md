@@ -109,3 +109,18 @@ Le premier amorçage de la base publique sous QEMU amd64 sans carte réseau a at
 Au second amorçage, Debian amd64 et systemd 252 sont observés. La VM sans NIC vérifie les index signés et `apt-get -s --no-download install` accepte les versions PostgreSQL 15.20 requises, sans suppression planifiée. Code invité 0, arrêt propre en 171,05 s, QEMU 0, disque de base identique, overlay absent. Le message de démarrage `growpart` sur la taille de partition est présent dans les deux essais ; il n’empêche pas la simulation sur le second. Sceau d’observation : `f16d86c91c0445daa5da7d03e54d7d3c8fbffa3428f125d180f1d5742491922d`.
 
 Les **17 paquets** exacts du plan, dont `libpq5` et le serveur/client PostgreSQL `15.20-0+deb12u1`, ont ensuite été recueillis et contrôlés taille et SHA-256 contre ces index. Sceau du lot : `7bd6244fe446c9b5f6dd3e3529309fe2b47cc7190c0286f5c65084fa5678d433`. Revue indépendante PASS pour l’amorçage, la simulation et les intrants scellés. La transaction est résolue pour cette image Debian, pas pour l’état des paquets de CT105. Rien n’a été installé ni démarré dans la sonde, hors le système invité. Prochain contrôle : installer ce lot hors réseau dans un overlay jetable et vérifier PostgreSQL, son socket, une restauration synthétique et le profil d’exécution avant toute qualification de l’application. CT03/CT08 et la mise en service restent ouverts.
+
+
+### Matériel de retour 0029 pour le clone amd64
+
+Le verrou 0029 et son archive source sont identiques à Git `39b9e2e`. Les 49 versions de 0029 sont couvertes dans un lot amd64 distinct du lot 0033 : seuls les octets du wheel universel Mako 1.3.12 diffèrent parmi les dépendances communes (0033 : 1.4.2). Le wheel applicatif historique 4.8.0 et Mako 1.3.12 sont liés aux entrées et à la relecture du support historique. Sceau du lot : `f1e40a952e5e217ec968ebb04b7dd331315391618242e00a09b5971584b5fd10`. C’est une préparation des intrants de recette, pas une exécution du retour 0029 ni une modification de production.
+
+
+### Installation Debian et restauration PostgreSQL amd64
+
+Le premier essai d’installation a reproduit une erreur d’APT avant configuration des paquets : avec `--no-download`, le gestionnaire n’a pas préparé le chemin absolu du paquet local `perl-modules-5.36`. QEMU a quitté à 0, mais le marqueur invité `package-install status=21` ne permet pas de retenir le contrôle. Disque de base inchangé, arrêt propre et overlay retiré. Le second média garde les 17 mêmes paquets et leur manifeste. Il autorise uniquement la copie des fichiers locaux par APT, avec sources et listes vides, contrôle des URI `file:` annoncées et aucune interface réseau externe.
+
+
+Au second essai, les **17 versions installées** concordent avec le manifeste et les services Debian packagés restent inactifs. Deux clusters PostgreSQL **15.20** distincts sur sockets Unix privés ont été démarrés explicitement dans l’overlay. Deux lignes synthétiques ont été sauvegardées dans un dump chiffré `age`, restaurées dans l’autre cluster, comparées au témoin et comptées. Code invité 0, arrêt propre des clusters et de la VM, QEMU 0, disque de base inchangé, overlay absent, 235,65 s. Sceau d’observation : `8a79df0331842a7059eae6d3c66ae49ea5911164f10d4cd4f6abade222dee03e`.
+
+Revue indépendante PASS pour l’installation des paquets et cette restauration synthétique. Cette restauration n’utilise ni données de CT105 ni paquet IMT. Elle ne prouve ni le point de retour de la production, ni le démarrage des unités IMT, ni les migrations ou les effets calendaires sur amd64. Prochain jalon : admission des roues 0029/0033 et répétition des migrations sur données synthétiques, en qualifiant séparément tout écart de l’interpréteur Python et du profil LXC. CT03, CT08 et le GO restent ouverts.
