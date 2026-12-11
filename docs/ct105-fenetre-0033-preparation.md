@@ -392,3 +392,16 @@ Rejeu distinct des effets d’un stop/start, Debian Bookworm ARM64 `252.39-1~deb
 Le plan de sauvegarde ne peut pas traiter `active` comme « planifié » ni relancer un service pour recréer artificiellement une échéance. Périmètre du relevé proposé : quatre couples exacts (sauvegarde, restauration de test, synchronisation, supervision), seulement états, cibles directes et échéances. La lignée 39b9e2e donne des effets distincts (dump/rétention, restauration de test avec écritures, synchronisation, diagnostic de base), mais seuls les éléments déjà observés sont attestés sur la cible. Un service absent/non chargé n’est pas inactif confirmé. Sélection locale testée (6 tests, bornée aux couples ; aucune lecture des commandes, journaux ou fichiers de données). Nouvel accord spécifique et adaptation/revue requises avant relevé ; aucune session ni maintenance dans ce tour. Les mutateurs privilégiés hors inventaire, le retour du frontal et la sauvegarde sous quiescence restent à qualifier.
 
 Revue indépendante : PASS pour la VM, pas d’aptitude du premier résumé. Contrôler aussi le chargement du service, pas seulement celui du timer. Correction locale : 2 rouges (service non chargé présenté inactif, identifiant de service divergent), 8 verts ; reçu `46e806a98cce6d44fa97a96bc90a8f2f459421e25647fd6ef1c060557bcf38c7`. Raccorder et relire le collecteur exact avant appel. Accord demandé, aucun changement cible.
+
+### Relevé des quatre tâches CT105, 11 décembre à 09:17 UTC
+
+Accord du 11 décembre consommé **1/1**. Collecteur scellé (kit `6ce50607a6ab594dbb3fb410cb434940df0e2763b42979ade4115b6bc824df68`), 11 tests locaux, 1/3 cycle Bookworm sans NIC : trois couples D-Bus et contrôle d’unité non chargée, sortie 0 et nettoyage ; reviewer PASS pour le prévol borné. Prévol SSH sans réseau et clés d’hôtes présentes localement ; session unique, versions et identité Web stables dans le bracket. Reçu `d37228d6ab90b6ea95de5f5d88ba48b7983cb8d31e3a52a8d88cd0197dc86692` ; code 0 et dispatch liés.
+
+| Couple | Dernier lancement vu (Paris) | Suivant au moment du relevé (Paris) | Service associé |
+| --- | --- | --- | --- |
+| Sauvegarde | 11 décembre 03:43:45 | 12 décembre 03:47:32 (temps réel) | failed |
+| Supervision | 11 décembre 10:16:45 | 11 décembre 10:21:45 (projection de l’échéance monotone) | failed |
+| Synchronisation | non attesté | non attesté | non attesté |
+| Restauration de test | non attesté | non attesté | non attesté |
+
+Les deux timers authentifiés étaient `active/waiting`. Les autres couples sont inconnus, pas réputés absents ou inactifs. L’état failed ne date pas la fin du service et ne prouve ni que la sauvegarde manque, ni la cause historique (rétention ou dette calendrier) pour cette occurrence. Aucun journal, secret, configuration ou résultat SQL lu ; aucun lancement, changement ou coupure. Rapprocher ces deux états de reçus d’exploitation autorisés et établir les voies non couvertes avant A–D. **NO-GO** pour la fenêtre et la bascule.
