@@ -4,7 +4,7 @@
 
 J'ai commencé IMTégrale parce que je voulais suivre mes résultats sans refaire les calculs à la main après chaque nouvelle note. Le projet est devenu un vrai tableau de bord multi-compte : il importe les notes et le profil depuis PASS, récupère les UE et ECTS officiels dans COMPETENCES, calcule les moyennes pondérées, garde le bot Telegram et peut prévenir dès qu'un résultat change.
 
-[Ouvrir IMTégrale](https://imtegrale.tail4fed99.ts.net/) · [Voir la démo](https://imtegrale.tail4fed99.ts.net/demo) · [Comprendre la connexion](https://imtegrale.tail4fed99.ts.net/confiance)
+Exemple de routes publiques d'une instance déployée : `/` (application), `/demo` (démonstration), `/confiance` (politique de connexion et de données), par ex. `https://imtegrale.example.com/`.
 
 IMTégrale est un projet étudiant indépendant. Il n'est ni affilié, ni approuvé par IMT Atlantique.
 
@@ -32,7 +32,7 @@ Le navigateur envoie les identifiants IMT à l'API via HTTPS pour l'authentifica
 
 Pour COMPETENCES, le jeton API créé depuis la session Shibboleth reste en mémoire, n'est envoyé qu'au Hub IMT et est révoqué après l'import. Le lien iCalendar INPASS est lui aussi chiffré, n'est jamais réaffiché et ne peut pas être consulté depuis un token de partage. Les tokens de partage ne sont pas conservés en clair et les sessions web utilisent des cookies `HttpOnly`.
 
-PASS ne fournit pas ici de délégation OAuth. Le worker doit donc pouvoir déchiffrer une session PASS/HUB active pour synchroniser ; une compromission simultanée de l'application et de sa clé maître permettrait de l'utiliser jusqu'à son expiration ou sa révocation, mais pas de retrouver le mot de passe IMT. Une instance auto-hébergée peut, de façon explicite, réserver à son unique compte propriétaire un secret local hors base et hors dépôt, lisible seulement par l'utilisateur système du service. Cette exception est désactivée par défaut et n'est jamais proposée aux comptes publics. Ces limites sont expliquées dans la [page de confiance](https://imtegrale.tail4fed99.ts.net/confiance).
+PASS ne fournit pas ici de délégation OAuth. Le worker doit donc pouvoir déchiffrer une session PASS/HUB active pour synchroniser ; une compromission simultanée de l'application et de sa clé maître permettrait de l'utiliser jusqu'à son expiration ou sa révocation, mais pas de retrouver le mot de passe IMT. Une instance auto-hébergée peut, de façon explicite, réserver à son unique compte propriétaire un secret local hors base et hors dépôt, lisible seulement par l'utilisateur système du service. Cette exception est désactivée par défaut et n'est jamais proposée aux comptes publics. Ces limites sont expliquées dans la page `/confiance` de l'instance déployée (ex. `https://imtegrale.example.com/confiance`).
 
 ## Stack
 

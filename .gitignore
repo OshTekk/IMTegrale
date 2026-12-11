@@ -42,6 +42,7 @@ frontend/test-results/
 .DS_Store
 
 # Local infrastructure reports and rendered deployment overrides stay off Git.
+AGENTS.local.md
 SECURITY-HARDENING-*.md
 deploy/network.env
 deploy/rendered/

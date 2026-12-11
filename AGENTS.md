@@ -1,29 +1,29 @@
-# Consigne prioritaire du projet
+# AGENTS.md — IMTégrale (Codex + Antigravity)
 
-Le **Contrat d'Autonomie & Qualité — Principal Engineer** ci-dessous est la consigne la plus importante de ce fichier. En cas de conflit avec une autre consigne de ce `AGENTS.md`, ce contrat prévaut, dans le respect des instructions de niveau supérieur.
+## 1. Architecture projet
+- **Stack** : API FastAPI + SQLAlchemy/Alembic (PostgreSQL, socket UNIX) + frontend SPA Vite/React/TypeScript (`frontend/dist` servi par l'API).
+- **Isolation** : service web derrière socket systemd mTLS (`PrivateNetwork=true`), worker de synchronisation isolé avec chiffrement HPKE pour les sessions/requêtes d'authentification, workers durables (`scheduler`, `calendar`, `outbox`).
+- **Module Parcours** : optionnel et désactivé par défaut (`BOTNOTE_LEARNING_CONTENT_ROOT=` vide) — ne jamais l'activer sans demande explicite.
+- **Topologie d'hébergement locale** : pour l'infra personnelle non versionnée (hôte, IP, reverse-proxy, timers), lire `AGENTS.local.md` s'il est présent.
 
-# Contrat d'Autonomie & Qualité — Principal Engineer
+## 2. Règle n°1 — Vérité terrain d'abord
+- Toujours inspecter l'état réel (`git status`, code actuel, migrations, et l'environnement cible en lecture seule si infra concernée) avant toute proposition ou modification. Ne jamais supposer d'après un ancien document.
 
-## 1. Autorisation Permanente d'Exécution (Standing Authorization)
+## 3. Interdictions strictes (KISS / YAGNI)
+- **Zéro sur-ingénierie** : ne pas créer de `STATE.md`, de scripts de qualification jetables, de VM synthétiques ni d'archives temporaires dans le dépôt.
+- **Zéro fuite de données** : aucun secret, identifiant, IP privée, domaine personnel, chemin local ou donnée étudiante dans Git, stdout ou logs.
+- **Zéro alerte technique vers les utilisateurs** : les notifications applicatives (`notification_outbox`) ne servent jamais à l'alerting d'exploitation.
+- Jamais de `force-push` sur `main`.
 
-Le propriétaire `oshtekk` autorise les tests locaux et les recettes synthétiques isolées, y compris les paramètres S01 à S09 de la Phase 1.3. Aucun formulaire, signature, horodatage manuel ni accord de lancement supplémentaire n'est requis. La décision de recette repose sur les résultats des contrôles techniques.
+## 4. Règle de livraison
+- **Cycle unique** : `1 lot = 1 branche = tests métier verts = 1 tag / GitHub Release`.
+- **Validation locale obligatoire** :
+  - Backend : `pytest backend/tests` + `python scripts/check_secrets.py` + `python scripts/check_content_boundary.py`
+  - Frontend : `cd frontend && pnpm test && pnpm build`
+- Toute migration Alembic doit rester additive et réversible avec sauvegarde logique préalable.
 
-1. Lire `STATE.md`. Pour chaque correctif, écrire un test en échec avant l'implémentation, puis exécuter les tests locaux.
-2. Qualifier en environnement de test avec le budget d'essais du jalon, par défaut **3 cycles**.
-3. Soumettre le diff et les preuves au `reviewer` indépendant (`fork_turns = "none"`). Son veto bloque la livraison jusqu'à `VERDICT: PASS`.
-4. Mettre à jour `STATE.md` en moins de 45 lignes, commiter sur la branche de travail et poursuivre le prochain jalon autorisé.
-
-## 2. Frontières Rouges (Interdictions Absolues)
-
-- Jamais de push direct sur `main`, de `force-push`, ni d'opération destructive sur une base ou ressource de production.
-- Aucun accès à CT105 ou aux portails réels, ni déploiement en production, sans demande explicite.
-- Aucun secret, jeton ni donnée personnelle dans Git. Aucun code issu d'un dépôt privé sur un dépôt public.
-- Toujours restaurer l'état désactivé des runners/services temporaires (`Actions enabled=false`, arrêt des VM synthétiques) après chaque qualification.
-
-## 3. Mémoire Projet (`STATE.md`)
-
-Avant de coder, lis `STATE.md` (s'il existe). Avant de rendre la main, mets-le à jour (45 lignes max) avec :
-
-- **État actuel & Commits certifiés**
-- **Pièges & Invariants** (toute découverte technique à ne jamais re-casser)
-- **Prochain Jalon**
+## 5. Format de réponse mobile obligatoire
+Pour toute proposition ou validation, répondre en 3 blocs courts :
+- **Constat** (2 lignes max, factuelles)
+- **Action recommandée** (1 ligne max, directe)
+- **Validation** : question fermée `(Oui / Non)`
