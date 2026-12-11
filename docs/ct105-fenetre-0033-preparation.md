@@ -504,3 +504,5 @@ Prévol Bookworm ARM64 `252.39-1~deb12u2` sans NIC **1/3** pour ce lot de collec
 - `postgresql.service` chargé `active/exited`, oneshot, `RemainAfterExit=yes`, sans job. C'est l'agrégat systemd, pas une preuve de l'instance ou de ses droits.
 
 La recette CT09 ne peut pas encore être transférée à CT105 : identifier et vérifier seulement les dépendances déterminantes et le contrat de lecture seule du rôle réel, sans ouvrir l'environnement ou les données. Aucun SQL, journal, fichier de sauvegarde ou secret lu ; aucun changement et aucune action systemd. A–D et la bascule 0033 restent NO-GO.
+
+Revue indépendante PASS pour le relevé borné et la chaîne dispatch/reçu, sans extension du verdict à la fenêtre.
