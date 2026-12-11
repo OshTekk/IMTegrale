@@ -147,8 +147,12 @@ class Gate:
             due = self._timer_due(name)
             require(type(due) is float and math.isfinite(due), "TIMER_NOT_SCHEDULED")
             deadlines.append(due)
-        now = self._time()
-        require(all(due > now for due in deadlines), "TIMER_NOT_SCHEDULED")
+        limit = min(deadlines, default=self.limit)
+        self._require_timer_deadline(limit)
+        return limit
+
+    def _require_timer_deadline(self, deadline):
+        require(self._time() < deadline, "TIMER_NOT_SCHEDULED")
 
     def restore_timers(self, proof, read, start, health, *, timer_safe):
         """Require one checked catch-up decision for each timer that will start."""
@@ -168,8 +172,9 @@ class Gate:
                 self._proof(proof, "service-only")
                 expected = self._start_one(read, start, pending, actual, name)
         self._source(read, health, set(), expected)
-        self._check_scheduled_timers()
+        due = self._check_scheduled_timers()
         self._unchanged(read, set(), expected)
+        self._require_timer_deadline(due)
         return self._receipt("source-ready")
 
     def open_front(self, proof, read_edge, health, admit, close, check_front, check_closed):
@@ -178,9 +183,10 @@ class Gate:
         self._proof(proof, "source-ready")
         require(read_edge() == self.edge, "FRONT_DRIFT")
         require(health() is True, "SOURCE_HEALTH")
-        self._check_scheduled_timers()
+        due = self._check_scheduled_timers()
         require(read_edge() == self.edge, "FRONT_DRIFT")
         self._proof(proof, "source-ready")
+        self._require_timer_deadline(due)
         self._front_used = True
         try:
             admit()

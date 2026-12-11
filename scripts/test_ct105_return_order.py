@@ -307,3 +307,22 @@ class ReturnTests(unittest.TestCase):
                          l.check_front, lambda: not l.open)
         self.assertFalse(l.open)
         self.assertEqual(l.actions[-2:], [("edge", "open"), ("edge", "close")])
+
+    def test_deadline_expires_during_last_edge_read(self):
+        l, g = self.stack()
+        l.due["ops-timer"] = 13.0
+        r = g.restore_timers(self.arm(l, g), l.read, l.start, l.health,
+                             timer_safe=frozenset({"backup-timer", "ops-timer"}))
+        reads = 0
+
+        def edge():
+            nonlocal reads
+            reads += 1
+            if reads == 2:
+                l.now = 13.0
+            return l.read_edge()
+
+        with self.assertRaisesRegex(Refusal, "TIMER_NOT_SCHEDULED"):
+            g.open_front(r, edge, l.health, l.admit, l.close,
+                         l.check_front, lambda: not l.open)
+        self.assertNotIn(("edge", "open"), l.actions)
