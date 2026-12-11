@@ -113,3 +113,20 @@ class BridgeTests(unittest.TestCase):
             open_verified(c,payload,self.src.sign(payload),gate,lab.read_edge,health,
                           lab.admit,lab.close,lab.check_front,lambda:not lab.open)
         self.assertNotIn(("edge","open"),lab.actions)
+
+
+    def test_expiry_during_postcheck_recloses_front(self):
+        lab, gate = order.ReturnTests().stack()
+        c = self.challenge()
+        payload = encode(self.envelope(c))
+
+        def postcheck():
+            self.assertTrue(lab.open)
+            self.now = 16.0
+            return True
+
+        with self.assertRaisesRegex(Refusal, "BRIDGE_EXPIRED"):
+            open_verified(c, payload, self.src.sign(payload), gate, lab.read_edge,
+                          lab.health, lab.admit, lab.close, postcheck, lambda: not lab.open)
+        self.assertFalse(lab.open)
+        self.assertEqual(lab.actions[-2:], [("edge", "open"), ("edge", "close")])

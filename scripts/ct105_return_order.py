@@ -177,8 +177,10 @@ class Gate:
         self._require_timer_deadline(due)
         return self._receipt("source-ready")
 
-    def open_front(self, proof, read_edge, health, admit, close, check_front, check_closed):
-        """Accept only a locally fresh proof from an already authenticated adapter."""
+    def open_front(self, proof, read_edge, health, admit, close, check_front, check_closed,
+                   *, confirm_proof=None):
+        """Confirm the opening within the original deadline, or verify reclosure."""
+        require(confirm_proof is None or callable(confirm_proof), "PROOF_CONFIRMATION")
         require(not self._front_used, "FRONT_ALREADY_ATTEMPTED")
         self._proof(proof, "source-ready")
         require(read_edge() == self.edge, "FRONT_DRIFT")
@@ -191,7 +193,13 @@ class Gate:
         try:
             admit()
             require(check_front() is True, "FRONT_POSTCHECK")
-            self._check_scheduled_timers()
+            next_due = self._check_scheduled_timers()
+            if confirm_proof is not None:
+                confirm_proof()
+            self._proof(proof, "source-ready")
+            # A timer can cross its deadline during the action, then display
+            # the next cycle. The new deadline cannot extend this attempt.
+            self._require_timer_deadline(min(due, next_due))
         except BaseException:
             try:
                 close()

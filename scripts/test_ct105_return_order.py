@@ -326,3 +326,21 @@ class ReturnTests(unittest.TestCase):
             g.open_front(r, edge, l.health, l.admit, l.close,
                          l.check_front, lambda: not l.open)
         self.assertNotIn(("edge", "open"), l.actions)
+
+
+    def test_expired_preopen_deadline_is_not_replaced_by_next_cycle(self):
+        l, g = self.stack()
+        l.due["ops-timer"] = 13.0
+        r = g.restore_timers(self.arm(l, g), l.read, l.start, l.health,
+                             timer_safe=frozenset({"backup-timer", "ops-timer"}))
+
+        def postcheck():
+            l.now = 13.0
+            l.due["ops-timer"] = 65.0
+            return True
+
+        with self.assertRaisesRegex(Refusal, "TIMER_NOT_SCHEDULED"):
+            g.open_front(r, l.read_edge, l.health, l.admit, l.close,
+                         postcheck, lambda: not l.open)
+        self.assertFalse(l.open)
+        self.assertEqual(l.actions[-2:], [("edge", "open"), ("edge", "close")])
