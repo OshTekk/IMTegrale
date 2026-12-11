@@ -35,6 +35,18 @@ class RenderTests(unittest.TestCase):
         self.rejected(SITE.replace(b'proxy_pass https://botnote_backend;',b'proxy_pass https://different;',1))
     def test_identity_change(self):
         self.rejected(SITE.replace(b'$botnote_client_identity',b'$http_host',1))
+    def test_each_proxy_location_owns_its_identity_header(self):
+        header = b"proxy_set_header X-BotNote-Client-Identity $botnote_client_identity;"
+        # Preserve the global count but leave one proxied location without a mapping.
+        drift = SITE.replace(header, b"proxy_set_header Host $host;", 1)
+        drift = drift.replace(b" proxy_ssl_verify", b" " + header + b" proxy_ssl_verify", 1)
+        self.rejected(drift)
+
+    def test_proxy_verification_must_be_scoped_to_the_server(self):
+        drift = SITE.replace(b" proxy_ssl_verify on;", b"", 1)
+        drift = drift.replace(b"{ proxy_pass", b"{ proxy_ssl_verify on; proxy_pass", 1)
+        self.rejected(drift)
+
     def test_included_config_unproven(self):
         self.rejected(SITE.replace(b'proxy_ssl_verify on;',b'include /tmp/a; proxy_ssl_verify on;'))
     def test_two_proxy_blocks(self):

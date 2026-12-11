@@ -79,7 +79,25 @@ def select(text):
     ids=[w[2:] for w in seen if len(w)>=2 and w[0]=="proxy_set_header" and w[1].casefold()=="x-botnote-client-identity"]
     if ids!=[("$botnote_client_identity",)]*8:fail("identity_mapping")
     verify=[w for w in seen if w[0]=="proxy_ssl_verify"]
-    if verify!=[("proxy_ssl_verify","on")]:fail("proxy_tls_policy")
+    server_verify=[n.words for n in site.children if n.words[0]=="proxy_ssl_verify"]
+    if verify!=[("proxy_ssl_verify","on")] or verify!=server_verify:
+        fail("proxy_tls_policy")
+    # This profile sets its own headers in each location. Nginx inherits
+    # proxy_set_header only when there are no such directives at that level.
+    # Require the known direct locations; a global count cannot prove scope.
+    scoped_routes=[]
+    for location in site.children:
+        if location.words[0]!="location" or location.children is None:
+            continue
+        direct=[n.words for n in location.children if n.children is None]
+        if ("proxy_pass","https://botnote_backend") not in direct:
+            continue
+        local_ids=[w[2:] for w in direct if len(w)>=2 and w[0]=="proxy_set_header"
+                   and w[1].casefold()=="x-botnote-client-identity"]
+        if local_ids!=[("$botnote_client_identity",)]:fail("identity_mapping")
+        scoped_routes.append(location.words)
+    if len(scoped_routes)!=len(routes) or len(set(scoped_routes))!=len(routes):
+        fail("proxy_location_scope")
     listens=[n.words for n in site.children if n.words[0]=="listen"]
     if not listens or any("default_server" in w or "default" in w for w in listens):fail("default_listener")
     names=[n.words[1:] for n in site.children if n.words[0]=="server_name"]
