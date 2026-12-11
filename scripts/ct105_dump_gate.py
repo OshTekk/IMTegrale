@@ -39,6 +39,17 @@ class Sample:
     active_queue_work: int
 
 
+@dataclass(frozen=True)
+class Completion:
+    scope: Scope
+    begin_tick: float
+    sealed_tick: float  # both processes exited, then ciphertext sealed
+    pg_dump_status: int
+    age_status: int
+    archive_bytes: int
+    archive_digest: str
+
+
 def verify(scope, sample, now):
     """Only an independently authenticated, current sample is admissible."""
     require(type(scope) is Scope and type(scope.window) is str and bool(scope.window)
@@ -71,12 +82,19 @@ class Attempt:
         verify(self.scope, before, now)
         self._start = (self.scope, now)
 
-    def complete(self, after, archive_digest, now):
+    def complete(self, after, completed, now):
         require(self._start is not None and not self._ended, "ATTEMPT_USED")
         self._ended = True  # invalid final evidence also consumes this local attempt
         scope, tick = self._start
         require(self.scope == scope, "SCOPE")
         verify(scope, after, now)
-        require(tick < after.tick, "FRESH_FINAL_SAMPLE")
-        require(digest(archive_digest), "ARCHIVE_DIGEST")
-        return archive_digest
+        require(type(completed) is Completion and type(completed.scope) is Scope
+                and completed.scope == scope and type(completed.begin_tick) is float
+                and completed.begin_tick == tick, "PIPELINE_SCOPE")
+        require(type(completed.sealed_tick) is float and math.isfinite(completed.sealed_tick)
+                and tick < completed.sealed_tick < after.tick, "FRESH_FINAL_SAMPLE")
+        require(all(type(rc) is int and rc == 0 for rc in
+                    (completed.pg_dump_status, completed.age_status)), "PIPELINE_FAILED")
+        require(type(completed.archive_bytes) is int and completed.archive_bytes > 0
+                and digest(completed.archive_digest), "ARCHIVE_DIGEST")
+        return completed.archive_digest
