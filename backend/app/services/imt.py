@@ -360,6 +360,7 @@ class ImtPassClient:
                 headers=dict(headers) if headers else None,
                 timeout=self._request_timeout(),
                 allow_redirects=False,
+                verify=True,
                 stream=True,
             )
             if response.status_code not in REDIRECT_STATUSES:
@@ -920,7 +921,7 @@ class ImtPassClient:
         except ValueError as exc:
             raise ImtFetchError(f"COMPETENCES a renvoyé un JSON invalide pour {label}") from exc
 
-    def _hub_xsrf_token(self) -> str | None:
+    def _hub_xsrf_token(self, csrf_response: requests.Response | None = None) -> str | None:
         cookies = [cookie for cookie in self.session.cookies if cookie.name == "XSRF-TOKEN"]
         if not cookies:
             return None
@@ -934,13 +935,37 @@ class ImtPassClient:
             cookie_path.rstrip("/") + "/"
         )
         if (
-            (cookie.domain or "").lstrip(".").casefold() != HUB_ORIGIN[1]
-            or not cookie.secure
-            or not cookie_path.startswith("/")
+            not cookie_path.startswith("/")
             or not path_matches
             or not isinstance(cookie.value, str)
         ):
             raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
+
+        domain = (cookie.domain or "").removeprefix(".").casefold()
+        if domain not in {HUB_ORIGIN[1], "imt-atlantique.fr"}:
+            raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
+        if not cookie.secure and cookie.path != "/":
+            raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
+
+        if not cookie.secure or domain == "imt-atlantique.fr":
+            # _request verifies TLS and checks HTTPS before each hop. A cookie
+            # without Secure (or scoped to the parent) must come from this response.
+            if csrf_response is None or csrf_response.url != COMPETENCIES_CSRF_URL:
+                raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
+            fresh_cookies = [item for item in csrf_response.cookies if item.name == cookie.name]
+            if len(fresh_cookies) != 1:
+                raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
+            fresh = fresh_cookies[0]
+            if (
+                (domain != HUB_ORIGIN[1] and not fresh.domain_specified)
+                or fresh.domain != cookie.domain
+                or fresh.path != cookie.path
+                or fresh.secure != cookie.secure
+                or fresh.value != cookie.value
+                or fresh.is_expired()
+                or cookie.is_expired()
+            ):
+                raise ImtFetchError("COMPETENCES a fourni une protection CSRF invalide")
 
         token = unquote(cookie.value)
         if not 16 <= len(token) <= 4096 or any(char in token for char in "\r\n\0"):
@@ -1000,7 +1025,7 @@ class ImtPassClient:
             self._ensure_success(csrf_response)
             login_headers = self._hub_api_headers()
             login_headers["Origin"] = "https://hub.imt-atlantique.fr"
-            xsrf_token = self._hub_xsrf_token()
+            xsrf_token = self._hub_xsrf_token(csrf_response)
             if xsrf_token is not None:
                 login_headers["X-XSRF-TOKEN"] = xsrf_token
             login_response = self._post(
