@@ -65,3 +65,10 @@ class DumpGateTests(unittest.TestCase):
             attempt.complete(replace(done, effects_fenced=False), "e"*64, 21.5)
         with self.assertRaisesRegex(Refused, "ATTEMPT_USED"):
             attempt.complete(done, "e"*64, 21.5)
+
+    def test_completed_attempt_cannot_be_rebound_to_a_new_fence(self):
+        attempt = self.arm()
+        attempt.scope = replace(self.scope, fence="d"*64)
+        done = replace(self.initial, scope=attempt.scope, tick=21.0)
+        with self.assertRaisesRegex(Refused, "SCOPE"):
+            attempt.complete(done, "e"*64, 21.5)

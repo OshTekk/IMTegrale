@@ -43,7 +43,7 @@ def verify(scope, sample, now):
     """Only an independently authenticated, current sample is admissible."""
     require(type(scope) is Scope and type(scope.window) is str and bool(scope.window)
             and digest(scope.target) and digest(scope.fence), "SCOPE")
-    require(type(sample) is Sample and sample.scope == scope, "SCOPE")
+    require(type(sample) is Sample and type(sample.scope) is Scope and sample.scope == scope, "SCOPE")
     require(all(type(t) is float and math.isfinite(t)
                 for t in (sample.tick, now, scope.reserve_edge)), "CLOCK")
     require(0 <= now - sample.tick <= 3.0 and now < scope.reserve_edge, "CLOCK")
@@ -69,12 +69,14 @@ class Attempt:
     def begin(self, before, now):
         require(self._start is None and not self._ended, "ATTEMPT_USED")
         verify(self.scope, before, now)
-        self._start = now
+        self._start = (self.scope, now)
 
     def complete(self, after, archive_digest, now):
         require(self._start is not None and not self._ended, "ATTEMPT_USED")
         self._ended = True  # invalid final evidence also consumes this local attempt
-        verify(self.scope, after, now)
-        require(self._start < after.tick, "FRESH_FINAL_SAMPLE")
+        scope, tick = self._start
+        require(self.scope == scope, "SCOPE")
+        verify(scope, after, now)
+        require(tick < after.tick, "FRESH_FINAL_SAMPLE")
         require(digest(archive_digest), "ARCHIVE_DIGEST")
         return archive_digest
