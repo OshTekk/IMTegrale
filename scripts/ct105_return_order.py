@@ -50,12 +50,14 @@ def require(condition: bool, reason: str) -> None:
 class Gate:
     """Only restore the stopped prefix, never start an originally inactive/failed unit."""
 
-    def __init__(self, window, initial, paused, order, timers, edge, limit, clock):
+    def __init__(self, window, initial, paused, order, timers, edge, limit, clock, *, timer_due):
         require(type(window) is str and bool(window), "WINDOW")
         require(sha(initial.identity) and sha(edge), "DIGEST")
         self.base = Snapshot(initial.identity, MappingProxyType(dict(initial.units)))
         self.window, self.edge, self.limit, self.clock = window, edge, limit, clock
         self.paused, self.order, self.timers = tuple(paused), tuple(order), tuple(timers)
+        require(callable(timer_due), "TIMER_OBSERVER")
+        self._timer_due = timer_due
         self._front_used = False
         require(math.isfinite(self.limit), "DEADLINE")
         require(
@@ -135,6 +137,19 @@ class Gate:
         self._source(read, health, pending, expected)
         return self._receipt("service-only", frozenset(pending))
 
+    def _check_scheduled_timers(self):
+        # The authenticated adapter must bind the exact loaded timer and service
+        # on the same boot, require waiting with a valid deadline, and project it
+        # onto this clock. Raw D-Bus integers/sentinels are not evidence here.
+        self._time()
+        deadlines = []
+        for name in self.timers:
+            due = self._timer_due(name)
+            require(type(due) is float and math.isfinite(due), "TIMER_NOT_SCHEDULED")
+            deadlines.append(due)
+        now = self._time()
+        require(all(due > now for due in deadlines), "TIMER_NOT_SCHEDULED")
+
     def restore_timers(self, proof, read, start, health, *, timer_safe):
         """Require one checked catch-up decision for each timer that will start."""
         self._proof(proof, "service-only")
@@ -153,6 +168,8 @@ class Gate:
                 self._proof(proof, "service-only")
                 expected = self._start_one(read, start, pending, actual, name)
         self._source(read, health, set(), expected)
+        self._check_scheduled_timers()
+        self._unchanged(read, set(), expected)
         return self._receipt("source-ready")
 
     def open_front(self, proof, read_edge, health, admit, close, check_front, check_closed):
@@ -161,13 +178,14 @@ class Gate:
         self._proof(proof, "source-ready")
         require(read_edge() == self.edge, "FRONT_DRIFT")
         require(health() is True, "SOURCE_HEALTH")
+        self._check_scheduled_timers()
         require(read_edge() == self.edge, "FRONT_DRIFT")
         self._proof(proof, "source-ready")
         self._front_used = True
         try:
             admit()
             require(check_front() is True, "FRONT_POSTCHECK")
-            self._time()
+            self._check_scheduled_timers()
         except BaseException:
             try:
                 close()

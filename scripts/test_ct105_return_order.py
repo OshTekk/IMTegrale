@@ -13,6 +13,7 @@ class Lab:
     def __init__(self):
         self.now = 12.0
         self.actions = []
+        self.due = {"backup-timer": 50.0, "ops-timer": 60.0}
         self.ready = True
         self.front_healthy = True
         self.source = "f" * 64
@@ -74,7 +75,7 @@ class ReturnTests(unittest.TestCase):
     def stack(self, limit=30.0):
         lab = Lab()
         gate = Gate("fixture-window", lab.initial, lab.paused, ("web", "worker", "scheduler"),
-                    ("backup-timer", "ops-timer"), lab.edge, limit, lab.clock)
+                    ("backup-timer", "ops-timer"), lab.edge, limit, lab.clock, timer_due=lambda name: lab.due[name])
         return lab, gate
 
     def arm(self, lab, gate, prefix=5):
@@ -267,3 +268,42 @@ class ReturnTests(unittest.TestCase):
         with self.assertRaisesRegex(Refusal,"TIMER_JOURNAL"):
             g.restore_timers(r,l.read,l.start,l.health,timer_safe=frozenset({"backup-timer"}))
         self.assertFalse(any(x[1]=="backup-timer" for x in l.actions))
+
+    def test_active_timer_without_deadline_must_not_release_source(self):
+        for value in (None, float('inf'), float('nan'), True, 12.0, 10.0, (1 << 64) - 1):
+            with self.subTest(value=value):
+                l, g = self.stack()
+                l.due["ops-timer"] = value
+                with self.assertRaisesRegex(Refusal, "TIMER_NOT_SCHEDULED"):
+                    g.restore_timers(self.arm(l, g), l.read, l.start, l.health,
+                                     timer_safe=frozenset({"backup-timer", "ops-timer"}))
+                self.assertFalse(l.open)
+
+    def test_timer_without_deadline_after_health_must_not_open_front(self):
+        l, g = self.stack()
+        r = g.restore_timers(self.arm(l, g), l.read, l.start, l.health,
+                             timer_safe=frozenset({"backup-timer", "ops-timer"}))
+
+        def health():
+            l.due["backup-timer"] = None
+            return l.health()
+
+        with self.assertRaisesRegex(Refusal, "TIMER_NOT_SCHEDULED"):
+            g.open_front(r, l.read_edge, health, l.admit, l.close,
+                         l.check_front, lambda: not l.open)
+        self.assertNotIn(("edge", "open"), l.actions)
+
+    def test_deadline_lost_while_opening_closes_front_again(self):
+        l, g = self.stack()
+        r = g.restore_timers(self.arm(l, g), l.read, l.start, l.health,
+                             timer_safe=frozenset({"backup-timer", "ops-timer"}))
+
+        def admit():
+            l.admit()
+            l.due["ops-timer"] = None
+
+        with self.assertRaisesRegex(Refusal, "TIMER_NOT_SCHEDULED"):
+            g.open_front(r, l.read_edge, l.health, admit, l.close,
+                         l.check_front, lambda: not l.open)
+        self.assertFalse(l.open)
+        self.assertEqual(l.actions[-2:], [("edge", "open"), ("edge", "close")])
