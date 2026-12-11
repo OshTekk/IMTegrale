@@ -85,4 +85,9 @@ def open_verified(challenge, raw, signature, gate, read_edge, health, admit,
                   close, check_front, check_closed):
     """Single supported bridge call; verification never actuates by itself."""
     proof = challenge.translate(raw, signature)
-    return gate.open_front(proof, read_edge, health, admit, close, check_front, check_closed)
+
+    def fresh_admit():
+        challenge._fresh()
+        admit()
+
+    return gate.open_front(proof, read_edge, health, fresh_admit, close, check_front, check_closed)
