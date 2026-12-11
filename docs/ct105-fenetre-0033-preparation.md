@@ -405,3 +405,11 @@ Accord du 11 décembre consommé **1/1**. Collecteur scellé (kit `6ce50607a6ab5
 | Restauration de test | non attesté | non attesté | non attesté |
 
 Les deux timers authentifiés étaient `active/waiting`. Les autres couples sont inconnus, pas réputés absents ou inactifs. L’état failed ne date pas la fin du service et ne prouve ni que la sauvegarde manque, ni la cause historique (rétention ou dette calendrier) pour cette occurrence. Aucun journal, secret, configuration ou résultat SQL lu ; aucun lancement, changement ou coupure. Rapprocher ces deux états de reçus d’exploitation autorisés et établir les voies non couvertes avant A–D. **NO-GO** pour la fenêtre et la bascule.
+
+### Distinguer les deux échecs du 11 décembre
+
+Le script de sauvegarde sur la lignée `39b9e2e` publie le fichier puis le lien avant d'exécuter la rétention. L'échec historique du 4 décembre est corrélé à un lien neuf et à un refus de permissions de rétention ; ce n'est pas une attribution de l'échec du 11 décembre. Le code de la supervision rend aussi un code 1 pour toute alerte, pas seulement la dette calendrier historique.
+
+Classifier synthétique : 8 refus manquants dans le témoin, 9 tests verts. Le diagnostic de rétention exige le script attendu, une publication fraîche et le message classé du même lancement ; sinon il rend un statut non attribué. L’étiquette calendrier seul exige une sortie structurée unique, sans autre alerte, corrélée à la même invocation. Aucun contenu de journal réel dans le prototype. Sceau `533b906d4f9dd068d7d4321dfcde724c97c40f5344890d7bcf05f5734ef08c20`.
+
+Proposition bornée avant toute réparation : un seul relevé lecture seule sur CT105, limité aux résultats et à un extrait borné de la dernière invocation de sauvegarde et de supervision uniquement, couvert par la même identité avant/après, plus métadonnées du dernier fichier de sauvegarde et empreinte du script sans lire la sauvegarde. Aucun journal brut, nom de fichier privé ou secret restitué, aucun service lancé. Le collecteur réel doit traiter une invocation renouvelée ou un rapprochement impossible comme inconnu et obtenir un accord dédié. Même si la trace confirme la rétention historique, le dump sous quiescence et sa restauration restent nécessaires avant la 0033.
