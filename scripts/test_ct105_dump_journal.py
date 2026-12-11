@@ -49,17 +49,15 @@ with Journal(sys.argv[1], sys.argv[2]) as j:
     def test_partial_or_mismatched_terminal_cannot_advance(self):
         with Journal(self.root,self.binding) as j:
             j.claim()
-        dest=self.root/"accepted.json"
-        dest.write_text("{")
-        dest.chmod(0o600)
-        with Journal(self.root,self.binding) as j:
+            dest=self.root/"accepted.json"
+            dest.write_text("{")
+            dest.chmod(0o600)
             with self.assertRaisesRegex(Refused,"RECORD"):
                 j.status()
             with self.assertRaisesRegex(Refused,"ALREADY_USED"):
                 j.accept("b"*64,"c"*64)
-        dest.write_bytes(encode({"binding":self.binding,"claim":"f"*64,
-                                 "archive":"b"*64,"receipt":"c"*64}))
-        with Journal(self.root,self.binding) as j:
+            dest.write_bytes(encode({"binding":self.binding,"claim":"f"*64,
+                                     "archive":"b"*64,"receipt":"c"*64}))
             with self.assertRaisesRegex(Refused,"ACCEPTED_RECORD"):
                 j.status()
 
@@ -72,3 +70,12 @@ with Journal(sys.argv[1], sys.argv[2]) as j:
         with Journal(self.root,self.binding) as j:
             with self.assertRaises(OSError):
                 j.status()
+
+    def test_incomplete_claim_cannot_be_accepted_from_new_journal_handle(self):
+        with Journal(self.root, self.binding) as first:
+            first.claim()
+        with Journal(self.root, self.binding) as reopened:
+            self.assertEqual(reopened.status(), "INCOMPLETE_NO_PROMOTION")
+            with self.assertRaisesRegex(Refused, "CLAIM_OWNER"):
+                reopened.accept("b"*64, "c"*64)
+            self.assertEqual(reopened.status(), "INCOMPLETE_NO_PROMOTION")

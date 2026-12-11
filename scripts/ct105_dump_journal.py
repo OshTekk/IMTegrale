@@ -29,6 +29,7 @@ class Journal:
         if not digest(binding):
             raise Refused("BINDING")
         self.binding = binding
+        self._claim_pid = None
         self.fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
         info = os.fstat(self.fd)
         if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
@@ -88,6 +89,7 @@ class Journal:
         if self._read("accepted.json") is not None:
             raise Refused("ALREADY_USED")
         self._write("claimed.json", {"binding": self.binding})
+        self._claim_pid = os.getpid()
 
     def accept(self, archive, receipt):
         if not digest(archive) or not digest(receipt):
@@ -95,6 +97,8 @@ class Journal:
         claim = self._read("claimed.json")
         if claim != {"binding": self.binding}:
             raise Refused("CLAIM")
+        if self._claim_pid != os.getpid():
+            raise Refused("CLAIM_OWNER")
         self._write("accepted.json", {"binding": self.binding, "claim": self._digest(claim),
                                       "archive": archive, "receipt": receipt})
 
