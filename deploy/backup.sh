@@ -31,5 +31,5 @@ test "$(head -n 1 "${TEMP}")" = "age-encryption.org/v1"
 mv "${TEMP}" "${TARGET}"
 ln -s "$(basename "${TARGET}")" "${LATEST_TEMP}"
 mv -Tf "${LATEST_TEMP}" "${LATEST}"
-find "${BACKUP_DIR}" -type f -name 'botnote-*.dump.age' -mtime "+${RETENTION_DAYS}" -delete
+find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'botnote-*.dump.age' -mtime "+${RETENTION_DAYS}" -delete
 trap - EXIT
